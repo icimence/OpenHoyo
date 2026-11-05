@@ -610,6 +610,63 @@ mod compatibility_tests {
     }
 
     #[test]
+    fn official_72_items_keep_real_ids_through_acquisition_import_export_and_stats() {
+        let state = state();
+        let archive = gacha::ensure_archive(&state, "123456789").unwrap();
+        let expected = [
+            ("米提亚", "角色", 5, 301, "10000136"),
+            ("瓦列里", "角色", 4, 301, "10000137"),
+            ("秘星典谕", "武器", 5, 302, "14525"),
+        ];
+        let items: Vec<GachaLogItem> = expected
+            .iter()
+            .enumerate()
+            .map(|(index, (name, kind, rank, pool, _))| {
+                serde_json::from_value(serde_json::json!({
+                    "id": (9007199254740993_i64 + index as i64).to_string(),
+                    "gacha_type": pool.to_string(), "item_id": "", "name": name,
+                    "item_type": kind, "rank_type": rank.to_string(), "time": "2026-11-04 10:00:00"
+                }))
+                .unwrap()
+            })
+            .collect();
+        gacha::insert_items(&state, archive, &items).unwrap();
+        let mut exported: serde_json::Value =
+            serde_json::from_str(&export_uigf(&state, "123456789", "test").unwrap()).unwrap();
+        let rows = exported["hk4e"][0]["list"].as_array_mut().unwrap();
+        for (name, _, _, _, expected_id) in &expected {
+            let row = rows.iter().find(|row| row["name"] == *name).unwrap();
+            assert_eq!(row["item_id"], *expected_id);
+        }
+        // ID-only UIGF 文件也必须能还原新物品身份，不能依赖额外携带的名称字段。
+        for row in rows {
+            for key in ["name", "item_type", "rank_type"] {
+                row.as_object_mut().unwrap().remove(key);
+            }
+        }
+        let imported = self::state();
+        import_uigf(&imported, &exported.to_string()).unwrap();
+        let items = gacha::load_items(&imported, 1).unwrap();
+        for (name, kind, rank, _, id) in &expected {
+            let item = items.iter().find(|item| item.item_id == *id).unwrap();
+            assert_eq!(
+                (&item.name, &item.item_type, item.rank_type),
+                (&name.to_string(), &kind.to_string(), *rank)
+            );
+        }
+        let stats = crate::gacha_stats::build_statistics("test", &items);
+        assert_eq!(stats.avatar_wish.total_up_orange, 1);
+        assert_eq!(stats.weapon_wish.total_up_orange, 1);
+        assert_eq!(stats.avatar_wish.total_unknown, 0);
+        assert_eq!(stats.weapon_wish.total_unknown, 0);
+        assert!(stats
+            .event_history
+            .iter()
+            .flat_map(|event| &event.up_purple)
+            .any(|item| item.name == "瓦列里" && item.count == 1));
+    }
+
+    #[test]
     fn unknown_item_metadata_roundtrips_as_literal_text() {
         let state = state();
         let name = "\" onpointerover=\"globalThis.__review_probe=1\" x=\"";

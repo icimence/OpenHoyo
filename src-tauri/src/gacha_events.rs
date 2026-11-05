@@ -1,7 +1,7 @@
-//! 祈愿卡池事件（对应原版 Model/Metadata/GachaEvent + Snap.Metadata 数据源）。
+//! 祈愿卡池事件：UP 名单解析官方公告，真实物品 ID 来自官方养成计算器。
 //!
-//! 数据随二进制内嵌（src-tauri/src/data/），由 .github/workflows/update-banners.yml
-//! 按周从上游镜像同步（gacha_events.json + item_names.json）。
+//! 数据随二进制内嵌（src-tauri/src/data/），由 version-release.yml 在版本日/半池切换日
+//! 同步官方数据（gacha_events.json + item_names.json + item_meta.json）。
 //!
 //! UP 判定口径与原版 GachaStatisticsFactory 一致，但匹配键为**名称**而非物品 Id：
 //! CN 的 getGachaLog 接口不返回 item_id（恒为空），原版同样以名称反查元数据

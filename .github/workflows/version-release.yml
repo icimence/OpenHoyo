@@ -81,16 +81,8 @@ jobs:
 
       - run: npm ci
 
-      - name: Sync item names and import metadata
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          curl -fLsS --retry 3 \
-            -H "Authorization: Bearer ${GH_TOKEN}" \
-            "https://api.github.com/repos/SnapHutaoRemasteringProject/Snap.Metadata/tarball/main" \
-            -o "$RUNNER_TEMP/snap-meta.tar.gz"
-          node scripts/build-item-names.mjs "$RUNNER_TEMP/snap-meta.tar.gz"
-          node scripts/build-item-meta.mjs "$RUNNER_TEMP/snap-meta.tar.gz"
+      - name: Sync real item IDs from official calculator
+        run: node scripts/sync-item-catalog.mjs
 
       - name: Generate gacha events (时间=算术, UP=官方公告)
         run: node scripts/gen-gacha-events.mjs
@@ -138,6 +130,7 @@ jobs:
       version: ${{ needs.check.outputs.app_version }}
       game_version: ${{ needs.check.outputs.game_version }}
       game_phase: ${{ needs.check.outputs.game_phase }}
+      initial_gray: 10
 
   # 失败告警：任一环节失败（含 gen 脚本双 UP 自检、发版）即微信推送。
   # 定时任务无人值守（凌晨 04:30），邮件不够显眼。密钥未配置时静默跳过。

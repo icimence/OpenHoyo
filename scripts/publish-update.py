@@ -100,7 +100,9 @@ def installer_name(manifest):
     return name
 
 
-def metadata(version, manifest, notes, android=False):
+def metadata(version, manifest, notes, android=False, *, gray=0):
+    if not 0 <= gray <= 10:
+        raise ValueError("gray 必须为 0~10")
     version_tuple(version)
     notes = notes.strip()
     if not notes:
@@ -116,7 +118,7 @@ def metadata(version, manifest, notes, android=False):
             if not platform.get("signature"):
                 raise ValueError("更新清单缺少安装包签名")
             platform["url"] = url
-    notice = {"version": version, "gray": 0}
+    notice = {"version": version, "gray": gray}
     if android:
         apk_name = android if isinstance(android, str) else f"hoyo-auth_{version}_android-arm64.apk"
         notice["android"] = {"url": cnb.asset_url(f"v{version}", apk_name)}
@@ -171,7 +173,7 @@ def upload_metadata(release_id, tag, directory, values):
     return files
 
 
-def publish_release(version, directory):
+def publish_release(version, directory, *, gray=0):
     tag = f"v{version}"
     notes = (directory / "notes.md").read_text(encoding="utf-8").strip()
     manifest = json.loads((directory / "latest.json").read_text(encoding="utf-8"))
@@ -182,7 +184,7 @@ def publish_release(version, directory):
     if len(apks) > 1:
         raise ValueError("目录中存在多个安卓安装包，无法确定目标")
     apk = apks[0] if apks else None
-    domestic, backup, notice = metadata(version, manifest, notes, apk.name if apk else False)
+    domestic, backup, notice = metadata(version, manifest, notes, apk.name if apk else False, gray=gray)
     check_target(version)
     release_id = cnb.create_or_get_release(tag, f"霜舞工具箱 FrostDance {tag}", notes)
     for file in [installer, *([apk] if apk else [])]:
@@ -259,6 +261,7 @@ def main():
         command.add_argument("version")
         if name == "release":
             command.add_argument("directory", type=Path)
+            command.add_argument("--gray", type=int, choices=range(11), default=0)
         elif name == "gray":
             command.add_argument("gray", type=int)
         else:
@@ -266,7 +269,7 @@ def main():
     args = parser.parse_args()
     version_tuple(args.version)
     if args.command == "release":
-        publish_release(args.version, args.directory)
+        publish_release(args.version, args.directory, gray=args.gray)
     elif args.command == "gray":
         update_gray(args.version, args.gray)
     else:

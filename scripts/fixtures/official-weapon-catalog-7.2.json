@@ -1,0 +1,1009 @@
+{
+  "retcode": 0,
+  "message": "OK",
+  "data": {
+    "list": [
+      {
+        "id": 15516,
+        "name": "霜结的誓金枝",
+        "weapon_level": 5
+      },
+      {
+        "id": 15515,
+        "name": "黎明破晓之史",
+        "weapon_level": 5
+      },
+      {
+        "id": 15514,
+        "name": "星鹫赤羽",
+        "weapon_level": 5
+      },
+      {
+        "id": 15513,
+        "name": "白雨心弦",
+        "weapon_level": 5
+      },
+      {
+        "id": 15512,
+        "name": "最初的大魔术",
+        "weapon_level": 5
+      },
+      {
+        "id": 15511,
+        "name": "猎人之径",
+        "weapon_level": 5
+      },
+      {
+        "id": 15509,
+        "name": "飞雷之弦振",
+        "weapon_level": 5
+      },
+      {
+        "id": 15508,
+        "name": "若水",
+        "weapon_level": 5
+      },
+      {
+        "id": 15507,
+        "name": "冬极白星",
+        "weapon_level": 5
+      },
+      {
+        "id": 15503,
+        "name": "终末嗟叹之诗",
+        "weapon_level": 5
+      },
+      {
+        "id": 15502,
+        "name": "阿莫斯之弓",
+        "weapon_level": 5
+      },
+      {
+        "id": 15501,
+        "name": "天空之翼",
+        "weapon_level": 5
+      },
+      {
+        "id": 14525,
+        "name": "秘星典谕",
+        "weapon_level": 5
+      },
+      {
+        "id": 14524,
+        "name": "漩流颂歌",
+        "weapon_level": 5
+      },
+      {
+        "id": 14523,
+        "name": "尘光七谕",
+        "weapon_level": 5
+      },
+      {
+        "id": 14522,
+        "name": "帷间夜曲",
+        "weapon_level": 5
+      },
+      {
+        "id": 14521,
+        "name": "真语秘匣",
+        "weapon_level": 5
+      },
+      {
+        "id": 14520,
+        "name": "纺夜天镜",
+        "weapon_level": 5
+      },
+      {
+        "id": 14519,
+        "name": "溢彩心念",
+        "weapon_level": 5
+      },
+      {
+        "id": 14518,
+        "name": "寝正月初晴",
+        "weapon_level": 5
+      },
+      {
+        "id": 14517,
+        "name": "祭星者之望",
+        "weapon_level": 5
+      },
+      {
+        "id": 14516,
+        "name": "冲浪时光",
+        "weapon_level": 5
+      },
+      {
+        "id": 14515,
+        "name": "鹤鸣余音",
+        "weapon_level": 5
+      },
+      {
+        "id": 14514,
+        "name": "万世流涌大典",
+        "weapon_level": 5
+      },
+      {
+        "id": 14513,
+        "name": "金流监督",
+        "weapon_level": 5
+      },
+      {
+        "id": 14512,
+        "name": "图莱杜拉的回忆",
+        "weapon_level": 5
+      },
+      {
+        "id": 14511,
+        "name": "千夜浮梦",
+        "weapon_level": 5
+      },
+      {
+        "id": 14509,
+        "name": "神乐之真意",
+        "weapon_level": 5
+      },
+      {
+        "id": 14506,
+        "name": "不灭月华",
+        "weapon_level": 5
+      },
+      {
+        "id": 14505,
+        "name": "碧落之珑",
+        "weapon_level": 5
+      },
+      {
+        "id": 14504,
+        "name": "尘世之锁",
+        "weapon_level": 5
+      },
+      {
+        "id": 14502,
+        "name": "四风原典",
+        "weapon_level": 5
+      },
+      {
+        "id": 14501,
+        "name": "天空之卷",
+        "weapon_level": 5
+      },
+      {
+        "id": 13517,
+        "name": "灾悔",
+        "weapon_level": 5
+      },
+      {
+        "id": 13516,
+        "name": "血染荒城",
+        "weapon_level": 5
+      },
+      {
+        "id": 13515,
+        "name": "支离轮光",
+        "weapon_level": 5
+      },
+      {
+        "id": 13514,
+        "name": "香韵奏者",
+        "weapon_level": 5
+      },
+      {
+        "id": 13513,
+        "name": "柔灯挽歌",
+        "weapon_level": 5
+      },
+      {
+        "id": 13512,
+        "name": "赤月之形",
+        "weapon_level": 5
+      },
+      {
+        "id": 13511,
+        "name": "赤沙之杖",
+        "weapon_level": 5
+      },
+      {
+        "id": 13509,
+        "name": "薙草之稻光",
+        "weapon_level": 5
+      },
+      {
+        "id": 13507,
+        "name": "息灾",
+        "weapon_level": 5
+      },
+      {
+        "id": 13505,
+        "name": "和璞鸢",
+        "weapon_level": 5
+      },
+      {
+        "id": 13504,
+        "name": "贯虹之槊",
+        "weapon_level": 5
+      },
+      {
+        "id": 13502,
+        "name": "天空之脊",
+        "weapon_level": 5
+      },
+      {
+        "id": 13501,
+        "name": "护摩之杖",
+        "weapon_level": 5
+      },
+      {
+        "id": 12516,
+        "name": "超越之匙",
+        "weapon_level": 5
+      },
+      {
+        "id": 12515,
+        "name": "狼的武功歌",
+        "weapon_level": 5
+      },
+      {
+        "id": 12514,
+        "name": "焚曜千阳",
+        "weapon_level": 5
+      },
+      {
+        "id": 12513,
+        "name": "山王长牙",
+        "weapon_level": 5
+      },
+      {
+        "id": 12512,
+        "name": "裁断",
+        "weapon_level": 5
+      },
+      {
+        "id": 12511,
+        "name": "苇海信标",
+        "weapon_level": 5
+      },
+      {
+        "id": 12510,
+        "name": "赤角石溃杵",
+        "weapon_level": 5
+      },
+      {
+        "id": 12504,
+        "name": "无工之剑",
+        "weapon_level": 5
+      },
+      {
+        "id": 12503,
+        "name": "松籁响起之时",
+        "weapon_level": 5
+      },
+      {
+        "id": 12502,
+        "name": "狼的末路",
+        "weapon_level": 5
+      },
+      {
+        "id": 12501,
+        "name": "天空之傲",
+        "weapon_level": 5
+      },
+      {
+        "id": 11522,
+        "name": "蝶变",
+        "weapon_level": 5
+      },
+      {
+        "id": 11521,
+        "name": "星锋剑",
+        "weapon_level": 5
+      },
+      {
+        "id": 11520,
+        "name": "白湖冬羽",
+        "weapon_level": 5
+      },
+      {
+        "id": 11519,
+        "name": "朏魄含光",
+        "weapon_level": 5
+      },
+      {
+        "id": 11518,
+        "name": "黑蚀",
+        "weapon_level": 5
+      },
+      {
+        "id": 11517,
+        "name": "苍耀",
+        "weapon_level": 5
+      },
+      {
+        "id": 11516,
+        "name": "岩峰巡歌",
+        "weapon_level": 5
+      },
+      {
+        "id": 11515,
+        "name": "赦罪",
+        "weapon_level": 5
+      },
+      {
+        "id": 11514,
+        "name": "有乐御簾切",
+        "weapon_level": 5
+      },
+      {
+        "id": 11513,
+        "name": "静水流涌之辉",
+        "weapon_level": 5
+      },
+      {
+        "id": 11512,
+        "name": "裁叶萃光",
+        "weapon_level": 5
+      },
+      {
+        "id": 11511,
+        "name": "圣显之钥",
+        "weapon_level": 5
+      },
+      {
+        "id": 11510,
+        "name": "波乱月白经津",
+        "weapon_level": 5
+      },
+      {
+        "id": 11509,
+        "name": "雾切之回光",
+        "weapon_level": 5
+      },
+      {
+        "id": 11505,
+        "name": "磐岩结绿",
+        "weapon_level": 5
+      },
+      {
+        "id": 11504,
+        "name": "斫峰之刃",
+        "weapon_level": 5
+      },
+      {
+        "id": 11503,
+        "name": "苍古自由之誓",
+        "weapon_level": 5
+      },
+      {
+        "id": 11502,
+        "name": "天空之刃",
+        "weapon_level": 5
+      },
+      {
+        "id": 11501,
+        "name": "风鹰剑",
+        "weapon_level": 5
+      },
+      {
+        "id": 15437,
+        "name": "柔风游弦",
+        "weapon_level": 4
+      },
+      {
+        "id": 15436,
+        "name": "霜雪誓约",
+        "weapon_level": 4
+      },
+      {
+        "id": 15435,
+        "name": "悬黎千钧",
+        "weapon_level": 4
+      },
+      {
+        "id": 15434,
+        "name": "虹蛇的雨弦",
+        "weapon_level": 4
+      },
+      {
+        "id": 15433,
+        "name": "罗网勾针",
+        "weapon_level": 4
+      },
+      {
+        "id": 15432,
+        "name": "冷寂迸音",
+        "weapon_level": 4
+      },
+      {
+        "id": 15431,
+        "name": "碎链",
+        "weapon_level": 4
+      },
+      {
+        "id": 15430,
+        "name": "缀花之翎",
+        "weapon_level": 4
+      },
+      {
+        "id": 15427,
+        "name": "测距规",
+        "weapon_level": 4
+      },
+      {
+        "id": 15426,
+        "name": "筑云",
+        "weapon_level": 4
+      },
+      {
+        "id": 15425,
+        "name": "静谧之曲",
+        "weapon_level": 4
+      },
+      {
+        "id": 15424,
+        "name": "烈阳之嗣",
+        "weapon_level": 4
+      },
+      {
+        "id": 15419,
+        "name": "鹮穿之喙",
+        "weapon_level": 4
+      },
+      {
+        "id": 15418,
+        "name": "竭泽",
+        "weapon_level": 4
+      },
+      {
+        "id": 15417,
+        "name": "王下近侍",
+        "weapon_level": 4
+      },
+      {
+        "id": 15416,
+        "name": "曚云之月",
+        "weapon_level": 4
+      },
+      {
+        "id": 15415,
+        "name": "掠食者",
+        "weapon_level": 4
+      },
+      {
+        "id": 15414,
+        "name": "破魔之弓",
+        "weapon_level": 4
+      },
+      {
+        "id": 15413,
+        "name": "风花之颂",
+        "weapon_level": 4
+      },
+      {
+        "id": 15412,
+        "name": "幽夜华尔兹",
+        "weapon_level": 4
+      },
+      {
+        "id": 15411,
+        "name": "落霞",
+        "weapon_level": 4
+      },
+      {
+        "id": 15410,
+        "name": "暗巷猎手",
+        "weapon_level": 4
+      },
+      {
+        "id": 15409,
+        "name": "苍翠猎弓",
+        "weapon_level": 4
+      },
+      {
+        "id": 15408,
+        "name": "黑岩战弓",
+        "weapon_level": 4
+      },
+      {
+        "id": 15407,
+        "name": "钢轮弓",
+        "weapon_level": 4
+      },
+      {
+        "id": 15406,
+        "name": "试作澹月",
+        "weapon_level": 4
+      },
+      {
+        "id": 15405,
+        "name": "弓藏",
+        "weapon_level": 4
+      },
+      {
+        "id": 15404,
+        "name": "宗室长弓",
+        "weapon_level": 4
+      },
+      {
+        "id": 15403,
+        "name": "祭礼弓",
+        "weapon_level": 4
+      },
+      {
+        "id": 15402,
+        "name": "绝弦",
+        "weapon_level": 4
+      },
+      {
+        "id": 15401,
+        "name": "西风猎弓",
+        "weapon_level": 4
+      },
+      {
+        "id": 14437,
+        "name": "凝雪沉心",
+        "weapon_level": 4
+      },
+      {
+        "id": 14436,
+        "name": "寸心余响",
+        "weapon_level": 4
+      },
+      {
+        "id": 14435,
+        "name": "群王局戏",
+        "weapon_level": 4
+      },
+      {
+        "id": 14434,
+        "name": "霜辰",
+        "weapon_level": 4
+      },
+      {
+        "id": 14433,
+        "name": "乌髓孑灯",
+        "weapon_level": 4
+      },
+      {
+        "id": 14432,
+        "name": "天光的纺琴",
+        "weapon_level": 4
+      },
+      {
+        "id": 14431,
+        "name": "木棉之环",
+        "weapon_level": 4
+      },
+      {
+        "id": 14430,
+        "name": "乘浪的回旋",
+        "weapon_level": 4
+      },
+      {
+        "id": 14427,
+        "name": "苍纹角杯",
+        "weapon_level": 4
+      },
+      {
+        "id": 14426,
+        "name": "无垠蔚蓝之歌",
+        "weapon_level": 4
+      },
+      {
+        "id": 14425,
+        "name": "纯水流华",
+        "weapon_level": 4
+      },
+      {
+        "id": 14424,
+        "name": "遗祀玉珑",
+        "weapon_level": 4
+      },
+      {
+        "id": 14417,
+        "name": "盈满之实",
+        "weapon_level": 4
+      },
+      {
+        "id": 14416,
+        "name": "流浪的晚星",
+        "weapon_level": 4
+      },
+      {
+        "id": 14415,
+        "name": "证誓之明瞳",
+        "weapon_level": 4
+      },
+      {
+        "id": 14414,
+        "name": "白辰之环",
+        "weapon_level": 4
+      },
+      {
+        "id": 14413,
+        "name": "嘟嘟可故事集",
+        "weapon_level": 4
+      },
+      {
+        "id": 14412,
+        "name": "忍冬之果",
+        "weapon_level": 4
+      },
+      {
+        "id": 14410,
+        "name": "暗巷的酒与诗",
+        "weapon_level": 4
+      },
+      {
+        "id": 14409,
+        "name": "昭心",
+        "weapon_level": 4
+      },
+      {
+        "id": 14408,
+        "name": "黑岩绯玉",
+        "weapon_level": 4
+      },
+      {
+        "id": 14407,
+        "name": "万国诸海图谱",
+        "weapon_level": 4
+      },
+      {
+        "id": 14406,
+        "name": "试作金珀",
+        "weapon_level": 4
+      },
+      {
+        "id": 14405,
+        "name": "匣里日月",
+        "weapon_level": 4
+      },
+      {
+        "id": 14404,
+        "name": "宗室秘法录",
+        "weapon_level": 4
+      },
+      {
+        "id": 14403,
+        "name": "祭礼残章",
+        "weapon_level": 4
+      },
+      {
+        "id": 14402,
+        "name": "流浪乐章",
+        "weapon_level": 4
+      },
+      {
+        "id": 14401,
+        "name": "西风秘典",
+        "weapon_level": 4
+      },
+      {
+        "id": 13436,
+        "name": "戍望谣歌",
+        "weapon_level": 4
+      },
+      {
+        "id": 13435,
+        "name": "寒息",
+        "weapon_level": 4
+      },
+      {
+        "id": 13434,
+        "name": "圣祭者的辉杖",
+        "weapon_level": 4
+      },
+      {
+        "id": 13433,
+        "name": "掘金之锹",
+        "weapon_level": 4
+      },
+      {
+        "id": 13432,
+        "name": "且住亭御咄",
+        "weapon_level": 4
+      },
+      {
+        "id": 13431,
+        "name": "虹的行迹",
+        "weapon_level": 4
+      },
+      {
+        "id": 13430,
+        "name": "镇山之钉",
+        "weapon_level": 4
+      },
+      {
+        "id": 13427,
+        "name": "勘探钻机",
+        "weapon_level": 4
+      },
+      {
+        "id": 13426,
+        "name": "沙中伟贤的对答",
+        "weapon_level": 4
+      },
+      {
+        "id": 13425,
+        "name": "公义的酬报",
+        "weapon_level": 4
+      },
+      {
+        "id": 13424,
+        "name": "峡湾长歌",
+        "weapon_level": 4
+      },
+      {
+        "id": 13419,
+        "name": "风信之锋",
+        "weapon_level": 4
+      },
+      {
+        "id": 13417,
+        "name": "贯月矢",
+        "weapon_level": 4
+      },
+      {
+        "id": 13416,
+        "name": "断浪长鳍",
+        "weapon_level": 4
+      },
+      {
+        "id": 13415,
+        "name": "「渔获」",
+        "weapon_level": 4
+      },
+      {
+        "id": 13414,
+        "name": "喜多院十文字",
+        "weapon_level": 4
+      },
+      {
+        "id": 13409,
+        "name": "龙脊长枪",
+        "weapon_level": 4
+      },
+      {
+        "id": 13408,
+        "name": "宗室猎枪",
+        "weapon_level": 4
+      },
+      {
+        "id": 13407,
+        "name": "西风长枪",
+        "weapon_level": 4
+      },
+      {
+        "id": 13406,
+        "name": "千岩长枪",
+        "weapon_level": 4
+      },
+      {
+        "id": 13405,
+        "name": "决斗之枪",
+        "weapon_level": 4
+      },
+      {
+        "id": 13404,
+        "name": "黑岩刺枪",
+        "weapon_level": 4
+      },
+      {
+        "id": 13403,
+        "name": "流月针",
+        "weapon_level": 4
+      },
+      {
+        "id": 13402,
+        "name": "试作星镰",
+        "weapon_level": 4
+      },
+      {
+        "id": 13401,
+        "name": "匣里灭辰",
+        "weapon_level": 4
+      },
+      {
+        "id": 12436,
+        "name": "救赎之斩",
+        "weapon_level": 4
+      },
+      {
+        "id": 12435,
+        "name": "金律铸影",
+        "weapon_level": 4
+      },
+      {
+        "id": 12433,
+        "name": "万能钥匙",
+        "weapon_level": 4
+      },
+      {
+        "id": 12432,
+        "name": "拾慧铸熔",
+        "weapon_level": 4
+      },
+      {
+        "id": 12431,
+        "name": "撼地者",
+        "weapon_level": 4
+      },
+      {
+        "id": 12430,
+        "name": "硕果钩",
+        "weapon_level": 4
+      },
+      {
+        "id": 12427,
+        "name": "便携动力锯",
+        "weapon_level": 4
+      },
+      {
+        "id": 12426,
+        "name": "「究极霸王超级魔剑」",
+        "weapon_level": 4
+      },
+      {
+        "id": 12425,
+        "name": "浪影阔剑",
+        "weapon_level": 4
+      },
+      {
+        "id": 12424,
+        "name": "聊聊棒",
+        "weapon_level": 4
+      },
+      {
+        "id": 12418,
+        "name": "饰铁之花",
+        "weapon_level": 4
+      },
+      {
+        "id": 12417,
+        "name": "森林王器",
+        "weapon_level": 4
+      },
+      {
+        "id": 12416,
+        "name": "恶王丸",
+        "weapon_level": 4
+      },
+      {
+        "id": 12415,
+        "name": "玛海菈的水色",
+        "weapon_level": 4
+      },
+      {
+        "id": 12414,
+        "name": "桂木斩长正",
+        "weapon_level": 4
+      },
+      {
+        "id": 12412,
+        "name": "衔珠海皇",
+        "weapon_level": 4
+      },
+      {
+        "id": 12411,
+        "name": "雪葬的星银",
+        "weapon_level": 4
+      },
+      {
+        "id": 12410,
+        "name": "千岩古剑",
+        "weapon_level": 4
+      },
+      {
+        "id": 12409,
+        "name": "螭骨剑",
+        "weapon_level": 4
+      },
+      {
+        "id": 12408,
+        "name": "黑岩斩刀",
+        "weapon_level": 4
+      },
+      {
+        "id": 12407,
+        "name": "白影剑",
+        "weapon_level": 4
+      },
+      {
+        "id": 12406,
+        "name": "试作古华",
+        "weapon_level": 4
+      },
+      {
+        "id": 12405,
+        "name": "雨裁",
+        "weapon_level": 4
+      },
+      {
+        "id": 12404,
+        "name": "宗室大剑",
+        "weapon_level": 4
+      },
+      {
+        "id": 12403,
+        "name": "祭礼大剑",
+        "weapon_level": 4
+      },
+      {
+        "id": 12402,
+        "name": "钟剑",
+        "weapon_level": 4
+      },
+      {
+        "id": 12401,
+        "name": "西风大剑",
+        "weapon_level": 4
+      },
+      {
+        "id": 11438,
+        "name": "银釭",
+        "weapon_level": 4
+      },
+      {
+        "id": 11437,
+        "name": "新枝",
+        "weapon_level": 4
+      },
+      {
+        "id": 11436,
+        "name": "引火之源",
+        "weapon_level": 4
+      },
+      {
+        "id": 11435,
+        "name": "熔猎异端之刃",
+        "weapon_level": 4
+      },
+      {
+        "id": 11434,
+        "name": "织月者的曙色",
+        "weapon_level": 4
+      },
+      {
+        "id": 11433,
+        "name": "谧音吹哨",
+        "weapon_level": 4
+      },
+      {
+        "id": 11432,
+        "name": "厄水之祸",
+        "weapon_level": 4
+      },
+      {
+        "id": 11431,
+        "name": "息燧之笛",
+        "weapon_level": 4
+      },
+      {
+        "id": 11430,
+        "name": "弥坚骨",
+        "weapon_level": 4
+      },
+      {
+        "id": 11428,
+        "name": "水仙十字之剑",
+        "weapon_level": 4
+      },
+      {
+        "id": 11427,
+        "name": "船坞长剑",
+        "weapon_level": 4
+      },
+      {
+        "id": 11426,
+        "name": "灰河渡手",
+        "weapon_level": 4
+      },
+      {
+        "id": 11425,
+        "name": "海渊终曲",
+        "weapon_level": 4
+      }
+    ],
+    "total": 253
+  }
+}

@@ -120,17 +120,20 @@ export function bumpVersion(v) {
 /**
  * 未来版本外推（自最后一个已知版本起，42 天制）
  * @param {string} today yyyy-mm-dd
- * @param {number} count 需要的未来版本数
+ * 包含已外推的历史版本，持续延伸到 today 之后的 count 个版本，避免静态表过期截断当前版本。
+ * @param {number} count 今天之后需要的未来版本数
  */
 export function futureVersions(today, count) {
   const last = VERSIONS[VERSIONS.length - 1];
   const out = [];
   let version = last.version;
   let date = parseDate(last.date);
-  for (let i = 0; i < count; i++) {
+  let futureCount = 0;
+  while (futureCount < count) {
     date = new Date(date.getTime() + 42 * DAY);
     version = bumpVersion(version);
     out.push({ version, date: fmt(date) });
+    if (fmt(date) > today) futureCount++;
   }
   return out;
 }

@@ -4,7 +4,8 @@
 //   卡池时间 = 纯工程算术（scripts/version-table.mjs 版本表，不信任任何 API/社区数据）
 //   卡池内容（UP 名单）= 米哈游官方公告 API（hk4e-api，公开无鉴权）
 //   历史五星 UP 名单 = 沿用现有数据文件（仅名单，时间已全部重算）
-//   四星 UP 名单 = 原版公开元数据；不可达时保留现有文件中的名单
+//   当期五星/四星名单、物品类型 = 官方公告正文
+//   物品 ID 与星级 = 官方养成计算器目录（sync-item-catalog.mjs），不依赖第三方仓库
 //
 // 1.x 版本结构特殊（空窗/15:59 切换），整体原样保留不参与算术。
 // 运行：node scripts/gen-gacha-events.mjs
@@ -13,16 +14,13 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { VERSIONS, windowsFor, futureVersions } from "./version-table.mjs";
+import { fetchAnnouncements } from "./official-gacha.mjs";
+import { resolveAnnouncedItems } from "./official-items.mjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const DATA = join(root, "src-tauri", "src", "data");
 const eventsPath = join(DATA, "gacha_events.json");
 const namesPath = join(DATA, "item_names.json");
-
-const ANN_API =
-  "https://hk4e-api.mihoyo.com/common/hk4e_cn/announcement/api/getAnnList" +
-  "?game=hk4e&game_biz=hk4e_cn&lang=zh-cn&bundle_id=hk4e_cn&platform=pc&channel=1&region=cn_gf01&uid=100000000";
-const UPSTREAM_EVENTS = "https://raw.githubusercontent.com/SnapHutaoRemasteringProject/Snap.Metadata/main/Genshin/CHS/GachaEvent.json";
 
 // 上海时间
 const nowLocal = new Date(Date.now() + 8 * 3600 * 1000)
@@ -30,41 +28,6 @@ const nowLocal = new Date(Date.now() + 8 * 3600 * 1000)
   .replace("T", " ")
   .slice(0, 19);
 const today = nowLocal.slice(0, 10);
-
-// ---------------------------------------------------------------------------
-// 官方公告：仅提取 UP 名单与卡池名（时间一律不用）
-// ---------------------------------------------------------------------------
-
-function parseUpNames(title) {
-  const ups = [...title.matchAll(/「([^」]+)」/g)].map((m) => m[1]).slice(1);
-  return ups
-    .map((raw) => {
-      const m = raw.match(/·([^·(]+?)(?:\([^)]*\))?$/);
-      return (m ? m[1] : raw).trim();
-    })
-    .filter((n) => n.length > 0);
-}
-
-async function fetchAnnouncements() {
-  const resp = await fetch(ANN_API);
-  if (!resp.ok) throw new Error(`公告 API HTTP ${resp.status}`);
-  const json = await resp.json();
-  if (json.retcode !== 0) throw new Error(`公告 API retcode ${json.retcode}`);
-  const anns = [];
-  for (const group of json.data.list ?? []) {
-    for (const a of group.list ?? []) {
-      if (a.tag_label !== "扭蛋") continue;
-      if (!(a.title ?? "").includes("概率UP")) continue;
-      if (a.title.includes("常驻祈愿")) continue;
-      anns.push({
-        poolName: a.title.match(/「([^」]+)」/)?.[1] ?? "",
-        type: a.title.includes("集录") ? 500 : a.title.includes("神铸赋形") ? 302 : 301,
-        ups: parseUpNames(a.title),
-      });
-    }
-  }
-  return anns;
-}
 
 // ---------------------------------------------------------------------------
 // 版本窗口
@@ -113,31 +76,16 @@ for (const e of old) {
   oldIndex.set(`${e.Version}|${e.Type}|${half}`, e);
 }
 
-// 四星 UP 用原版元数据补充；时间窗口和五星名单仍由原有流程决定。
-const purpleKey = (event) => `${event.Version}|${event.Type}|${event.From.includes("18:00") ? "secondHalf" : "firstHalf"}|${event.Name}`;
-const purpleIndex = new Map();
-try {
-  const response = await fetch(UPSTREAM_EVENTS);
-  if (!response.ok) throw new Error(`HTTP ${response.status}`);
-  for (const event of await response.json()) {
-    purpleIndex.set(purpleKey(event), event.UpPurpleList ?? []);
-  }
-  console.log(`四星 UP 元数据：${purpleIndex.size} 期`);
-} catch (error) {
-  console.warn(`四星 UP 元数据暂不可用，沿用本地记录：${error}`);
-}
-
-const nameToId = Object.fromEntries(
-  Object.entries(JSON.parse(readFileSync(namesPath, "utf8"))).map(([id, name]) => [name, Number(id)]),
-);
+const historicalNames = JSON.parse(readFileSync(namesPath, "utf8"));
+const metadata = JSON.parse(readFileSync(join(DATA, "item_meta.json"), "utf8"));
 
 // ---------------------------------------------------------------------------
 // 生成
 // ---------------------------------------------------------------------------
 
-const announcements = await fetchAnnouncements();
-console.log(`公告拉取成功：${announcements.length} 条卡池公告`);
 const target = targetWindow();
+const announcements = await fetchAnnouncements({ ...target.win, version: allVersions[target.idx].version });
+console.log(`官方公告正文解析成功：${announcements.length} 条卡池公告（五星、四星完整名单）`);
 console.log(
   `挂载目标：${allVersions[target.idx].version} ${target.half}（${target.win.from} ~ ${target.win.to}）`,
 );
@@ -165,35 +113,27 @@ for (let idx = 0; idx <= activeIdx; idx++) {
     const isTarget = idx === target.idx && half === target.half;
 
     const plan = isTarget
-      ? [
-          { type: 301, name: announcements.find((a) => a.type === 301)?.poolName, ups: announcements.find((a) => a.type === 301)?.ups },
-          { type: 400, name: announcements.filter((a) => a.type === 301)[1]?.poolName, ups: announcements.filter((a) => a.type === 301)[1]?.ups },
-          { type: 302, name: announcements.find((a) => a.type === 302)?.poolName, ups: announcements.find((a) => a.type === 302)?.ups },
-          { type: 500, name: announcements.find((a) => a.type === 500)?.poolName, ups: announcements.find((a) => a.type === 500)?.ups },
-        ]
+      ? announcements
       : [301, 400, 302, 500].map((type) => {
           const rec = oldIndex.get(`${ver.version}|${type}|${half}`);
-          return { type, name: rec?.Name, ups: rec ? undefined : undefined, rec };
+          return { type, rec };
         });
 
     for (const p of plan) {
       let name;
       let upOrange;
-      let source;
+      let upPurple;
       if (isTarget) {
-        if (!p.ups || p.ups.length === 0) continue;
         name = p.name;
-        const unmapped = p.ups.filter((n) => nameToId[n] === undefined);
-        if (unmapped.length) throw new Error(`公告「${name}」的 UP 物品缺少名称映射：${unmapped.join("、")}`);
-        upOrange = p.ups.map((n) => nameToId[n]);
-        source = "api";
+        upOrange = resolveAnnouncedItems(p.orange, 5, metadata, name);
+        upPurple = resolveAnnouncedItems(p.purple, 4, metadata, name);
         fromApi++;
       } else {
         const rec = p.rec;
         if (!rec) continue;
         name = rec.Name;
         upOrange = rec.UpOrangeList;
-        source = "history";
+        upPurple = rec.UpPurpleList ?? [];
         fromHistory++;
       }
 
@@ -207,15 +147,12 @@ for (let idx = 0; idx <= activeIdx; idx++) {
         To: localToIso(win.to),
         Type: p.type,
         UpOrangeList: upOrange,
-        UpPurpleList: purpleIndex.get(`${ver.version}|${p.type}|${half}|${name}`)
-          ?? oldIndex.get(`${ver.version}|${p.type}|${half}`)?.UpPurpleList
-          ?? [],
+        UpPurpleList: upPurple,
       });
       // 2.6 下半例外：版本维护导致 05-31 05:59 提前关池
       if (ver.version === "2.6" && half === "secondHalf") {
         out[out.length - 1].To = "2022-05-31T05:59:00+08:00";
       }
-      void source;
     }
   }
 }
@@ -227,7 +164,8 @@ out.sort((a, b) => (a.From === b.From ? a.Type - b.Type : a.From < b.From ? -1 :
 // ---------------------------------------------------------------------------
 if (out.length < 250) throw new Error(`事件数异常: ${out.length}`);
 const activeWin = windowsOf(activeIdx);
-if (!(nowLocal >= activeWin.firstHalf.from && nowLocal <= activeWin.secondHalf.to)) {
+// 04:30 版本日运行时新池尚未到 06:00，仍应允许生成当天新池。
+if (!(today >= activeWin.firstHalf.from.slice(0, 10) && nowLocal <= activeWin.secondHalf.to)) {
   throw new Error(`活跃窗口未覆盖当前时间`);
 }
 // 挂载目标窗口必须有公告名单
@@ -271,6 +209,7 @@ console.log(
   `✓ 生成完成：共 ${out.length} 期（公告 ${fromApi}，历史沿用 ${fromHistory}，1.x 原样 ${keptEarly}），今日 ${today}`,
 );
 for (const e of out.filter((x) => x.Version === allVersions[target.idx].version && x.From === localToIso(target.win.from))) {
-  const names2 = e.UpOrangeList.map((id) => Object.keys(nameToId).find((k) => nameToId[k] === id) ?? id);
-  console.log(`   T${e.Type} 「${e.Name}」 ${e.From.slice(0, 16)} ~ ${e.To.slice(5, 16)} UP:${names2.join(",")}`);
+  const names2 = e.UpOrangeList.map((id) => historicalNames[id]);
+  const purple = e.UpPurpleList.map((id) => historicalNames[id]);
+  console.log(`   T${e.Type} 「${e.Name}」 ${e.From.slice(0, 16)} ~ ${e.To.slice(5, 16)} 五星:${names2.join(",")} 四星:${purple.join(",")}`);
 }

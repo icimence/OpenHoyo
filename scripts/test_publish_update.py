@@ -52,6 +52,37 @@ class PublishUpdateTests(unittest.TestCase):
             self.assertEqual(source["platforms"]["windows-x86_64"]["signature"], "signed-installer")
         self.assertTrue(publisher.github_notice(notice)["android"]["url"].endswith(f"/FrostDance_{self.version}_android-arm64.apk"))
 
+    def test_automatic_release_starts_at_full_rollout_on_all_channels(self):
+        snapshots = []
+        def upload(release_id, tag, file):
+            if Path(file).name == "notice.json":
+                snapshots.append(("cnb", json.loads(Path(file).read_text(encoding="utf-8"))))
+        def github(*args):
+            if args[:2] == ("release", "upload"):
+                notice = next(Path(arg) for arg in args if str(arg).endswith("notice.json"))
+                snapshots.append(("github", json.loads(notice.read_text(encoding="utf-8"))))
+        with tempfile.TemporaryDirectory() as temp:
+            directory = Path(temp)
+            self.fixture(directory)
+            with patch.object(publisher, "check_target"), patch.object(publisher.cnb, "create_or_get_release", return_value="id"), \
+                 patch.object(publisher.cnb, "upload_asset", side_effect=upload), patch.object(publisher, "github", side_effect=github), \
+                 patch.object(publisher, "mirror_oss", side_effect=lambda version, **kw: snapshots.append(("oss", kw["notice"]))), \
+                 patch.object(publisher, "verify_assets"), patch.object(publisher.cnb, "api"):
+                publisher.publish_release(self.version, directory, gray=10)
+        self.assertEqual({channel for channel, _ in snapshots}, {"cnb", "github", "oss"})
+        self.assertTrue(all(notice["gray"] == 10 for _, notice in snapshots))
+        for gray in [-1, 11]:
+            with self.assertRaises(ValueError):
+                publisher.metadata(self.version, self.manifest(), self.notes, gray=gray)
+
+    def test_version_day_workflow_passes_full_rollout_to_reusable_release(self):
+        root = Path(__file__).resolve().parents[1]
+        caller = (root / ".github/workflows/version-release.yml").read_text(encoding="utf-8")
+        callee = (root / ".github/workflows/release.yml").read_text(encoding="utf-8")
+        self.assertRegex(caller, r"(?s)uses: \./\.github/workflows/release\.yml.*?with:.*?initial_gray: 10")
+        self.assertIn("inputs.initial_gray || 0", callee)
+        self.assertIn('--gray "$INITIAL_GRAY"', callee)
+
     def test_tauri_v1_api_asset_urls_resolve_the_real_installer_name_once(self):
         manifest = self.manifest()
         url = f"https://api.github.com/repos/{publisher.GITHUB_REPO}/releases/assets/12345"

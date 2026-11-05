@@ -58,8 +58,8 @@ authkey、设备指纹原文。
   - CNB 版本先暂存附件，全部元数据校验通过后才切换 latest；灰度与说明工作流同发版串行，
     更新历史版本说明不得覆盖当前最新版本的清单
   - CI 访问 OSS 用 GitHub OIDC → STS 临时凭证（`scripts/oss-sts-publish.py`），
-    仓库不存任何阿里云长期密钥；发版后灰度恒为 0，由 `update-gray.yml`（workflow_dispatch）
-    手动放量，出问题调回 0 熔断
+    仓库不存任何阿里云长期密钥；版本日/半池切换自动发布初始灰度为 10（100%），
+    手动发版默认 0；由 `update-gray.yml`（workflow_dispatch）调整，出问题调回 0 熔断
   - 完整性由 minisign 签名保证（私钥仅在 GitHub Secrets），任一分发渠道被篡改均验签失败
   - **更新说明的唯一编写处是根目录 `CHANGELOG.md`**：发版前为本次版本
     编写 `## vX.Y.Z` 段落并推送；自动卡池发布由 `compose-release-notes.mjs --record`
@@ -81,5 +81,9 @@ authkey、设备指纹原文。
 - **发版规则**：只在用户明确说"发版"后才允许触发 `release.yml` / 打标签发布；
   平时的改动只 commit + push。
 - **祈愿 UP 判定**：按名称匹配（国服接口不返回 item_id），数据源
-  `gacha_events.json` 的当期窗口来自米哈游公告 API、历史窗口沿用现有文件；
+  `gacha_events.json` 的当期五星/四星 UP 名单、物品类型必须解析米哈游官方公告正文，
+  游戏真实物品 ID 与星级从官方养成计算器公开接口获取（`scripts/sync-item-catalog.mjs`），
+  禁止依赖第三方开源仓库的角色、武器、卡池元数据；禁止以名称替代、猜测或伪造物品 ID。
+  公告或官方目录缺失、无法解析/唯一匹配时必须报出具体原因并停止发布，不允许静默漏项。
+  历史名单沿用本地已验证文件，卡池时间维持版本表算术规则；
   `scripts/gen-gacha-events.mjs` 内置"武器池必须双 UP"断言，CI 红了先查数据源。

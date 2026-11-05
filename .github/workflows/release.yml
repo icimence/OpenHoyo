@@ -24,6 +24,11 @@ on:
         required: false
         type: string
         description: "first 上半 / second 下半"
+      initial_gray:
+        required: false
+        type: number
+        default: 0
+        description: "初始灰度 0~10；版本日自动发布传 10 全量，手动发布默认 0"
 
 concurrency:
   group: update-distribution
@@ -244,4 +249,5 @@ jobs:
         env:
           CNB_TOKEN: ${{ secrets.CNB_TOKEN }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: python scripts/publish-update.py release "$VERSION" dist
+          INITIAL_GRAY: ${{ inputs.initial_gray || 0 }}
+        run: python scripts/publish-update.py release "$VERSION" dist --gray "$INITIAL_GRAY"

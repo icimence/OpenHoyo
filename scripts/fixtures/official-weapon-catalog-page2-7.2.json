@@ -1,0 +1,274 @@
+{
+  "retcode": 0,
+  "message": "OK",
+  "data": {
+    "list": [
+      {
+        "id": 11424,
+        "name": "狼牙",
+        "weapon_level": 4
+      },
+      {
+        "id": 11422,
+        "name": "东花坊时雨",
+        "weapon_level": 4
+      },
+      {
+        "id": 11418,
+        "name": "西福斯的月光",
+        "weapon_level": 4
+      },
+      {
+        "id": 11417,
+        "name": "原木刀",
+        "weapon_level": 4
+      },
+      {
+        "id": 11416,
+        "name": "笼钓瓶一心",
+        "weapon_level": 4
+      },
+      {
+        "id": 11415,
+        "name": "辰砂之纺锤",
+        "weapon_level": 4
+      },
+      {
+        "id": 11414,
+        "name": "天目影打刀",
+        "weapon_level": 4
+      },
+      {
+        "id": 11413,
+        "name": "腐殖之剑",
+        "weapon_level": 4
+      },
+      {
+        "id": 11412,
+        "name": "降临之剑",
+        "weapon_level": 4
+      },
+      {
+        "id": 11410,
+        "name": "暗巷闪光",
+        "weapon_level": 4
+      },
+      {
+        "id": 11409,
+        "name": "黑剑",
+        "weapon_level": 4
+      },
+      {
+        "id": 11408,
+        "name": "黑岩长剑",
+        "weapon_level": 4
+      },
+      {
+        "id": 11407,
+        "name": "铁蜂刺",
+        "weapon_level": 4
+      },
+      {
+        "id": 11406,
+        "name": "试作斩岩",
+        "weapon_level": 4
+      },
+      {
+        "id": 11405,
+        "name": "匣里龙吟",
+        "weapon_level": 4
+      },
+      {
+        "id": 11404,
+        "name": "宗室长剑",
+        "weapon_level": 4
+      },
+      {
+        "id": 11403,
+        "name": "祭礼剑",
+        "weapon_level": 4
+      },
+      {
+        "id": 11402,
+        "name": "笛剑",
+        "weapon_level": 4
+      },
+      {
+        "id": 11401,
+        "name": "西风剑",
+        "weapon_level": 4
+      },
+      {
+        "id": 15305,
+        "name": "信使",
+        "weapon_level": 3
+      },
+      {
+        "id": 15304,
+        "name": "弹弓",
+        "weapon_level": 3
+      },
+      {
+        "id": 15303,
+        "name": "反曲弓",
+        "weapon_level": 3
+      },
+      {
+        "id": 15302,
+        "name": "神射手之誓",
+        "weapon_level": 3
+      },
+      {
+        "id": 15301,
+        "name": "鸦羽弓",
+        "weapon_level": 3
+      },
+      {
+        "id": 14305,
+        "name": "甲级宝珏",
+        "weapon_level": 3
+      },
+      {
+        "id": 14304,
+        "name": "翡玉法球",
+        "weapon_level": 3
+      },
+      {
+        "id": 14303,
+        "name": "异世界行记",
+        "weapon_level": 3
+      },
+      {
+        "id": 14302,
+        "name": "讨龙英杰谭",
+        "weapon_level": 3
+      },
+      {
+        "id": 14301,
+        "name": "魔导绪论",
+        "weapon_level": 3
+      },
+      {
+        "id": 13303,
+        "name": "黑缨枪",
+        "weapon_level": 3
+      },
+      {
+        "id": 13302,
+        "name": "钺矛",
+        "weapon_level": 3
+      },
+      {
+        "id": 13301,
+        "name": "白缨枪",
+        "weapon_level": 3
+      },
+      {
+        "id": 12306,
+        "name": "飞天大御剑",
+        "weapon_level": 3
+      },
+      {
+        "id": 12305,
+        "name": "以理服人",
+        "weapon_level": 3
+      },
+      {
+        "id": 12303,
+        "name": "白铁大剑",
+        "weapon_level": 3
+      },
+      {
+        "id": 12302,
+        "name": "沐浴龙血的剑",
+        "weapon_level": 3
+      },
+      {
+        "id": 12301,
+        "name": "铁影阔剑",
+        "weapon_level": 3
+      },
+      {
+        "id": 11306,
+        "name": "飞天御剑",
+        "weapon_level": 3
+      },
+      {
+        "id": 11305,
+        "name": "吃虎鱼刀",
+        "weapon_level": 3
+      },
+      {
+        "id": 11304,
+        "name": "暗铁剑",
+        "weapon_level": 3
+      },
+      {
+        "id": 11303,
+        "name": "旅行剑",
+        "weapon_level": 3
+      },
+      {
+        "id": 11302,
+        "name": "黎明神剑",
+        "weapon_level": 3
+      },
+      {
+        "id": 11301,
+        "name": "冷刃",
+        "weapon_level": 3
+      },
+      {
+        "id": 15201,
+        "name": "历练的猎弓",
+        "weapon_level": 2
+      },
+      {
+        "id": 14201,
+        "name": "口袋魔导书",
+        "weapon_level": 2
+      },
+      {
+        "id": 13201,
+        "name": "铁尖枪",
+        "weapon_level": 2
+      },
+      {
+        "id": 12201,
+        "name": "佣兵重剑",
+        "weapon_level": 2
+      },
+      {
+        "id": 11201,
+        "name": "银剑",
+        "weapon_level": 2
+      },
+      {
+        "id": 15101,
+        "name": "猎弓",
+        "weapon_level": 1
+      },
+      {
+        "id": 14101,
+        "name": "学徒笔记",
+        "weapon_level": 1
+      },
+      {
+        "id": 13101,
+        "name": "新手长枪",
+        "weapon_level": 1
+      },
+      {
+        "id": 12101,
+        "name": "训练大剑",
+        "weapon_level": 1
+      },
+      {
+        "id": 11101,
+        "name": "无锋剑",
+        "weapon_level": 1
+      }
+    ],
+    "total": 253
+  }
+}
