@@ -32,3 +32,45 @@ test('首页不把历史挑战数据当成本期成绩', () => {
   assert.equal(theaterSummary([{schedule:{start_time:1,end_time:10}}],20),undefined);
   assert.equal(hardSummary([{schedule:{start_time:15,end_time:30,is_valid:false}}],20),undefined);
 });
+
+const hcPeriod = (start, end, overrides = {}) => ({
+  schedule: {schedule_id:1,name:'本期幽境危战',start_time:start,end_time:end,is_valid:true},
+  single: {has_data:false,best:null,challenge:[]},
+  mp: {has_data:false,best:null,challenge:[]},
+  blings: [],
+  ...overrides,
+});
+const hcStart = Date.parse('2026-11-11T10:00:00+08:00') / 1000;
+const hcEnd = hcStart + 20 * 86400;
+const beforeHcStart = Date.parse('2026-11-08T12:00:00+08:00') / 1000;
+
+test('幽境危战提前同步新一期时显示未开启，不沿用历史成绩', () => {
+  const upcoming = hcPeriod(hcStart,hcEnd);
+  upcoming.schedule.is_valid = false;
+  const previous = hcPeriod(hcStart - 42 * 86400,hcStart - 22 * 86400,{
+    single:{has_data:true,best:null,challenge:[{second:60,teams:[]}]},
+  });
+  const summary = hardSummary([previous,upcoming],beforeHcStart);
+  assert.equal(summary?.value,'未开启');
+  assert.equal(summary?.start,hcStart);
+  assert.equal(summary?.end,hcEnd);
+  assert.equal(hardSummary([previous],beforeHcStart),undefined);
+});
+
+test('幽境危战开始时间边界与未挑战、单人和多人记录', () => {
+  const period = hcPeriod(hcStart,hcEnd);
+  assert.equal(hardSummary([period],hcStart - 1)?.value,'未开启');
+  assert.equal(hardSummary([period],hcStart)?.value,'尚未挑战');
+  const played = {has_data:true,best:null,challenge:[{second:60,teams:[]},{second:0,teams:[{}]},{second:0,teams:[]}]};
+  assert.equal(hardSummary([{...period,single:played}],hcStart)?.value,'2 / 3 场');
+  assert.equal(hardSummary([{...period,mp:played}],hcStart)?.value,'2 / 3 场');
+  assert.equal(hardSummary([period],hcEnd),undefined);
+});
+
+test('幽境危战优先展示正在进行的一期，其次是最近即将开启的一期', () => {
+  const active = hcPeriod(beforeHcStart - 86400,hcStart);
+  const next = hcPeriod(hcStart,hcEnd);
+  const later = hcPeriod(hcEnd + 86400,hcEnd + 20 * 86400);
+  assert.equal(hardSummary([later,next,active],beforeHcStart)?.value,'尚未挑战');
+  assert.equal(hardSummary([later,next],beforeHcStart)?.start,hcStart);
+});

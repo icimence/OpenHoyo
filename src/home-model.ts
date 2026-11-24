@@ -21,8 +21,19 @@ export function dailyProgress(data: DailyNoteData, now = Date.now()) {
   return { total, done, reward, finished, taskCaption: reward ? "奖励已领取" : total > 0 && done >= total ? "额外奖励待领取" : "今日尚未完成" };
 }
 
-export interface CycleSummary { value: string; end: number; caption: string }
+export interface CycleSummary { value: string; start?: number; end: number; caption: string }
 const active = (start: number, end: number, now: number) => start > 0 && start <= now && end > now;
+
+/** 已同步的下一期可能尚未开放（此时 is_valid 也可能为 false）。 */
+export function currentHardChallenge(records: HcScheduleData[], now = Date.now() / 1000): HcScheduleData | undefined {
+  return records.find(d => active(d.schedule.start_time, d.schedule.end_time, now) && d.schedule.is_valid)
+    ?? records.filter(d => d.schedule.start_time > now && d.schedule.end_time > d.schedule.start_time)
+      .sort((a,b) => a.schedule.start_time - b.schedule.start_time)[0];
+}
+
+export function hardChallengeStatus(schedule: HcScheduleData["schedule"], hasData: boolean, now = Date.now() / 1000): "未开启" | "尚未挑战" | "有记录" {
+  return schedule.start_time > now ? "未开启" : hasData ? "有记录" : "尚未挑战";
+}
 
 export function abyssSummary(records: SpiralAbyss[], now = Date.now() / 1000): CycleSummary | undefined {
   const data = records.find(d => active(d.start_time, d.end_time, now));
@@ -33,10 +44,12 @@ export function theaterSummary(records: RoleCombatData[], now = Date.now() / 100
   return data ? { value: data.has_data ? `${data.stat.max_round_id} 幕` : "尚未挑战", end: data.schedule.end_time, caption: `第 ${data.schedule.schedule_id} 期` } : undefined;
 }
 export function hardSummary(records: HcScheduleData[], now = Date.now() / 1000): CycleSummary | undefined {
-  const data = records.find(d => active(d.schedule.start_time, d.schedule.end_time, now) && d.schedule.is_valid);
-  const entry = data?.single.has_data ? data.single : data?.mp;
+  const data = currentHardChallenge(records,now);
+  if (!data) return undefined;
+  const entry = data.single.has_data ? data.single : data.mp;
   const done = entry?.challenge.filter(c => c.second > 0 || c.teams.length > 0).length ?? 0;
-  return data ? { value: entry?.has_data ? `${done} / 3 场` : "尚未挑战", end: data.schedule.end_time, caption: data.schedule.name || `第 ${data.schedule.schedule_id} 期` } : undefined;
+  const status = hardChallengeStatus(data.schedule,entry.has_data,now);
+  return { value: status === "有记录" ? `${done} / 3 场` : status, start: data.schedule.start_time, end: data.schedule.end_time, caption: data.schedule.name || `第 ${data.schedule.schedule_id} 期` };
 }
 
 export function remaining(end: number, now = Date.now()): string {

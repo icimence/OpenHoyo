@@ -16,7 +16,7 @@ import { openUrl } from "@tauri-apps/plugin-opener";
 export interface HomeNavigation { page: string; action?: "import" | "refresh"; archiveUid?: string }
 interface Context { user: UserDto | undefined; navigate: (target: HomeNavigation) => void; login: () => void; roleChanged: () => void }
 const feedCache = new Map<boolean, {data: HomeFeed; fetched: number}>();
-const cycleCache = new Map<string, {data: CycleSummary | undefined; fetched: number}>();
+const cycleCache = new Map<string, {data: CycleSummary | undefined; expires: number}>();
 const cycleKinds = ["abyss","theater","hard"] as const;
 const cyclePages = ["spiralabyss","rolecombat","hardchallenge"];
 const cycleNames = ["深境螺旋","幻想真境剧诗","幽境危战"];
@@ -125,7 +125,10 @@ export function renderHomePage(content: HTMLElement, context: Context): () => vo
   function renderCycles(): void {
     cycles.forEach((data,i) => {
       el(`home-cycle-value-${i}`).textContent = data?.value ?? (user && role ? "尚未同步" : "登录后查看");
-      el(`home-cycle-foot-${i}`).textContent = cycleErrors[i] ? data ? "刷新失败 · 显示本地记录" : "进入详情刷新或验证" : data ? remaining(data.end) : "查看本期挑战详情";
+      const time = data?.start && data.start > Date.now() / 1000
+        ? `${new Date(data.start * 1000).toLocaleString("zh-CN",{month:"long",day:"numeric",hour:"2-digit",minute:"2-digit",hour12:false})} 开启`
+        : data ? remaining(data.end) : "查看本期挑战详情";
+      el(`home-cycle-foot-${i}`).textContent = cycleErrors[i] ? data ? "刷新失败 · 显示本地记录" : "进入详情刷新或验证" : time;
       el(`home-cycle-foot-${i}`).title = cycleErrors[i] || data?.caption || "";
     });
   }
@@ -143,7 +146,7 @@ export function renderHomePage(content: HTMLElement, context: Context): () => vo
       if (!active(token)) return;
       const key = `${user.id}:${uid}:${kind}`;
       const cached = cycleCache.get(key);
-      if (!force && cached && Date.now() - cached.fetched < 10 * 60_000) { cycles[i] = cached.data; renderCycles(); continue; }
+      if (!force && cached && Date.now() < cached.expires) { cycles[i] = cached.data; renderCycles(); continue; }
       try {
         const local = await api.chronicleList(user.id,uid,kind);
         if (!active(token)) return;
@@ -151,7 +154,9 @@ export function renderHomePage(content: HTMLElement, context: Context): () => vo
         const records = await api.chronicleRefresh(user.id,uid,kind);
         if (!active(token)) return;
         cycles[i] = summarize(i,records); cycleErrors[i] = "";
-        cycleCache.set(key,{data:cycles[i],fetched:Date.now()});
+        const now = Date.now();
+        const start = (cycles[i]?.start ?? 0) * 1000;
+        cycleCache.set(key,{data:cycles[i],expires:Math.min(now + 10 * 60_000,start > now ? start : Infinity)});
       } catch (error) { if (!active(token)) return; cycleErrors[i] = showError(error,`刷新${cycleNames[i]}`); }
       renderCycles();
     }

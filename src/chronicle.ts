@@ -16,6 +16,7 @@ import {
 import { img } from "./img";
 import { toast } from "./ui";
 import { abandonActiveGeetest, fetchWithVerification, isRiskError } from "./verify";
+import { currentHardChallenge, hardChallengeStatus } from "./home-model";
 
 // ---------------------------------------------------------------------------
 // 共享工具
@@ -569,6 +570,12 @@ export function renderHardChallengePage(content: HTMLElement, currentUser: UserD
   const role = currentUser.game_roles[0];
   const shell = pageShell(content, "幽境危战", "每期挑战记录与统计", "", "hc-root");
 
+  function selectPeriod(): void {
+    const current = currentHardChallenge(hcPeriods);
+    const idx = current ? hcPeriods.indexOf(current) : hcPeriods.findIndex(d => d.single.has_data || d.mp.has_data);
+    hcIdx = idx >= 0 ? idx : 0;
+  }
+
   function renderList(): void {
     const entries = hcPeriods;
     if (entries.length === 0) {
@@ -579,7 +586,7 @@ export function renderHardChallengePage(content: HTMLElement, currentUser: UserD
       .map((d, i) =>
         entryItem(
           d.schedule.name || `第 ${d.schedule.schedule_id} 期`,
-          d.single.has_data || d.mp.has_data ? "有记录" : "未挑战",
+          hardChallengeStatus(d.schedule,d.single.has_data || d.mp.has_data),
           `${fmtTime(d.schedule.start_time)} - ${fmtTime(d.schedule.end_time)}`,
           hcIdx === i,
           i === 0 ? "最新" : undefined,
@@ -607,6 +614,7 @@ export function renderHardChallengePage(content: HTMLElement, currentUser: UserD
       .join("");
 
     const cur = hcMode === "single" ? entry.single : entry.mp;
+    const status = hardChallengeStatus(entry.schedule,cur.has_data);
     const best = cur.best;
     const challenges = cur.challenge
       .map((c) => {
@@ -648,8 +656,8 @@ export function renderHardChallengePage(content: HTMLElement, currentUser: UserD
         <button class="ch-tab ${hcMode === "mp" ? "active" : ""}" data-mode="mp">多人</button>
       </div>
       ${
-        !cur.has_data
-          ? '<div class="ch-empty">本期限未挑战</div>'
+        status !== "有记录"
+          ? `<div class="ch-empty">${status}${status === "未开启" ? ` · ${fmtTime(entry.schedule.start_time)} 开启` : ""}</div>`
           : `
         ${best ? `<div class="ch-stats-grid">${renderStatCard("最高难度", HC_DIFFICULTY[best.difficulty] ?? `难度${best.difficulty}`)}${// 纯秒数展示（不用 X分Y秒 格式）
           renderStatCard("最短用时", `${hcTotalSeconds(best.seconds, cur.challenge)} 秒`)}</div>` : ""}
@@ -674,8 +682,7 @@ export function renderHardChallengePage(content: HTMLElement, currentUser: UserD
       hcPeriods = await fetchWithVerification(currentUser!.id, (ch) =>
         api.chronicleRefresh<HcScheduleData>(currentUser!.id, role.game_uid, "hard", ch),
       );
-      const idx = hcPeriods.findIndex((d) => d.single.has_data || d.mp.has_data);
-      hcIdx = idx >= 0 ? idx : 0;
+      selectPeriod();
       renderList();
       renderDetail();
     } catch (e) {
@@ -699,10 +706,7 @@ export function renderHardChallengePage(content: HTMLElement, currentUser: UserD
     .then((list) => {
       if (hcPeriods.length === 0 && list.length > 0) {
         hcPeriods = list;
-        hcIdx = list.findIndex((d) => d.single.has_data || d.mp.has_data);
-        if (hcIdx < 0) {
-          hcIdx = 0;
-        }
+        selectPeriod();
         renderList();
         renderDetail();
       }
