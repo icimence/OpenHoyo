@@ -44,6 +44,6 @@ jobs:
         run: python -m unittest discover -s scripts -p test_publish_update.py
       - name: Verify Tauri signature and tamper checks
         run: cargo test --locked --manifest-path scripts/verify-updater/Cargo.toml
-      - name: Check APK verification script syntax
-        run: bash -n scripts/verify-apk.sh
+      - name: Verify APK certificate checks for old and new build tools
+        run: bash scripts/test-verify-apk.sh
       - run: npm run build

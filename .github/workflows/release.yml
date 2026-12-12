@@ -11,6 +11,10 @@ on:
       version:
         description: "版本号 (x.y.z)"
         required: true
+      resume_android:
+        description: "补发当前版本缺失的安卓包（限灰度为 0，保留已发布的 Windows 安装包）"
+        type: boolean
+        default: false
   workflow_call:
     inputs:
       version:
@@ -65,7 +69,25 @@ jobs:
           echo "VERSION=$V" >> $GITHUB_ENV
           echo "version=$V" >> "$GITHUB_OUTPUT"
 
+      - name: Check published desktop release before retrying Android
+        if: inputs.resume_android
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          [[ "$VERSION" == "$(node -p "require('./package.json').version")" ]]
+          gh api "repos/$GITHUB_REPOSITORY/releases/latest" > "$RUNNER_TEMP/release.json"
+          jq -e --arg tag "v$VERSION" '
+            .tag_name == $tag and
+            any(.assets[]; .name | endswith("_x64-setup.exe")) and
+            all(.assets[]; .name | endswith("_android-arm64.apk") | not)
+          ' "$RUNNER_TEMP/release.json"
+          gh release download "v$VERSION" --pattern notice.json --dir "$RUNNER_TEMP/retry"
+          jq -e --arg v "$VERSION" '.version == $v and .gray == 0 and .android == null' "$RUNNER_TEMP/retry/notice.json"
+
       - name: Bump version files
+        if: ${{ !inputs.resume_android }}
         run: node scripts/bump-version.mjs ${{ env.VERSION }}
 
       - name: Compose and validate release notes before publishing
@@ -91,8 +113,10 @@ jobs:
         run: node scripts/validate-gacha-icons.mjs
 
       - uses: dtolnay/rust-toolchain@stable
+        if: ${{ !inputs.resume_android }}
 
       - uses: swatinem/rust-cache@v2
+        if: ${{ !inputs.resume_android }}
         with:
           workspaces: src-tauri
 
@@ -100,16 +124,17 @@ jobs:
         id: commit
         shell: bash
         run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add package.json src-tauri/tauri.conf.json src-tauri/Cargo.toml
-          # 标签触发处于 detached HEAD：只就地改版本构建，不尝试向分支推送提交。
-          if [ "$GITHUB_REF_TYPE" = "branch" ]; then
+          # 标签触发和补发安卓包时都不提交版本号。
+          if [[ "$GITHUB_REF_TYPE" == "branch" && "${{ inputs.resume_android }}" != "true" ]]; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add package.json src-tauri/tauri.conf.json src-tauri/Cargo.toml
             git diff --cached --quiet || (git commit -m "chore(release): v${{ env.VERSION }}" && git push)
           fi
           echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
 
       - uses: tauri-apps/tauri-action@v1
+        if: ${{ !inputs.resume_android }}
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
@@ -134,6 +159,14 @@ jobs:
       - uses: actions/checkout@v7
         with:
           ref: ${{ needs.release.outputs.source_ref }}
+
+      # 补发时只沿用修正后的验签脚本，应用代码取自原发布标签。
+      - name: Restore tagged app sources for Android retry
+        if: inputs.resume_android
+        run: |
+          git fetch --depth=1 origin "refs/tags/v$VERSION"
+          git switch --detach FETCH_HEAD
+          git restore --source="${{ needs.release.outputs.source_ref }}" -- scripts/verify-apk.sh
 
       # 与 release job 同样就地改版本号（不提交）：tauri 据此生成 versionName / versionCode
       - name: Bump version files
@@ -211,7 +244,7 @@ jobs:
   distribute:
     needs: [release, android]
     # 安卓构建失败时桌面照常分发（notice.json 不带安卓地址，安卓端视为无更新）
-    if: ${{ !cancelled() && needs.release.result == 'success' }}
+    if: ${{ !cancelled() && needs.release.result == 'success' && (!inputs.resume_android || needs.android.result == 'success') }}
     runs-on: ubuntu-24.04
     permissions:
       id-token: write
