@@ -12,6 +12,9 @@ import { futureVersions } from "./version-table.mjs";
 const fixture = (name) => JSON.parse(readFileSync(new URL(`fixtures/${name}.json`, import.meta.url), "utf8"));
 const announcements = fixture("gacha-announcements-7.2");
 const window = { version: "7.2", to: "2026-11-24 17:59:59" };
+// 7.2 下半：角色双池 + 武器池 + 集录祈愿「炎天铸名」的真实官方公告
+const second = fixture("gacha-announcements-7.2-second");
+const secondWindow = { version: "7.2", to: "2026-12-15 14:59:59" };
 const avatar = fixture("official-avatar-catalog-7.2");
 const weapons = [fixture("official-weapon-catalog-7.2"), fixture("official-weapon-catalog-page2-7.2")];
 
@@ -96,7 +99,40 @@ test("paragraph-only announcements parse all UP items when tables are absent", (
   assert.deepEqual(parseAnnouncements(announcements.list, contents, window), parseAnnouncements(announcements.list, announcements.contents, window));
 });
 
-test("version-day 04:30 pipeline uses official sources and keeps numeric IDs and history", () => {
+test("half-switch day parses the chronicled wish from its own layout, with real IDs and no four-star UP", async () => {
+  const metadata = await fetchOfficialItems(officialRequest());
+  const pools = parseAnnouncements(second.list, second.contents, secondWindow);
+  assert.deepEqual(pools.map((p) => p.type), [301, 400, 302, 500]);
+  const chronicled = pools.find((p) => p.type === 500);
+  assert.equal(chronicled.name, "炎天铸名");
+  assert.deepEqual(chronicled.purple, []);
+  const names = (type) => chronicled.orange.filter((i) => i.Type === type).map((i) => i.Name);
+  assert.deepEqual(names("角色"), ["瓦雷莎", "恰斯卡", "希诺宁", "玛拉妮", "基尼奇"]);
+  assert.deepEqual(names("武器"), ["溢彩心念", "星鹫赤羽", "岩峰巡歌", "冲浪时光", "山王长牙"]);
+  assert.deepEqual(resolveAnnouncedItems(chronicled.orange, 5, metadata, chronicled.name),
+    [10000111, 10000104, 10000103, 10000102, 10000101, 14519, 15514, 11516, 14516, 12513]);
+  const avatar = pools.find((p) => p.type === 301), weapon = pools.find((p) => p.type === 302);
+  assert.deepEqual(resolveAnnouncedItems(avatar.orange, 5, metadata, avatar.name), [10000126]);
+  assert.deepEqual(resolveAnnouncedItems(weapon.orange, 5, metadata, weapon.name), [11519, 15516]);
+});
+
+test("chronicled wish fails closed when its lists disagree, and is optional when absent", () => {
+  const edit = (change) => second.contents.map((a) => ({ ...a, content: change(a.content) }));
+  // 表格与「限定」段落同时少一把武器：与「5星武器」范围清单对不上
+  assert.throws(() => parseAnnouncements(second.list, edit((c) => c.replaceAll("「弓·星鹫赤羽」", "")), secondWindow), /定轨5星武器与本期5星武器范围不一致/);
+  // 仅范围清单少一个角色
+  assert.throws(() => parseAnnouncements(second.list, edit((c) => c.replace("/基尼奇", "")), secondWindow), /定轨5星角色与本期5星角色范围不一致/);
+  // 表头变化：武器列识别不到 / 整张表都找不到
+  assert.throws(() => parseAnnouncements(second.list, edit((c) => c.replaceAll("可定轨5星武器", "概率提升5星武器")), secondWindow), /「可定轨5星武器」名单解析为空/);
+  assert.throws(() => parseAnnouncements(second.list, edit((c) => c.replaceAll("可定轨", "定轨")), secondWindow), /缺少「可定轨5星角色/);
+  // 同期两份集录公告
+  assert.throws(() => parseAnnouncements([...second.list, second.list.find((a) => /集录/.test(a.title))], second.contents, secondWindow), /同类卡池 500 出现多期公告/);
+  // 集录祈愿隔多期才开一次：没有它的版本日不产生 500，也不报错
+  assert.equal(parseAnnouncements(announcements.list, announcements.contents, window).some((p) => p.type === 500), false);
+});
+
+/** 在临时目录用 fixture 冒充官方源，按 CI 的顺序跑数据脚本（sync-item-catalog → gen-gacha-events） */
+function runPipeline(source, now) {
   const root = fileURLToPath(new URL("../", import.meta.url));
   const work = mkdtempSync(join(tmpdir(), "official-gacha-test-"));
   try {
@@ -106,8 +142,8 @@ test("version-day 04:30 pipeline uses official sources and keeps numeric IDs and
     for (const name of ["gacha_events.json", "item_names.json", "item_meta.json"]) cpSync(join(root, "src-tauri/src/data", name), join(work, "src-tauri/src/data", name));
     const before = JSON.parse(readFileSync(join(work, "src-tauri/src/data/gacha_events.json")));
     const mock = `
-      const fixtures = ${JSON.stringify({ announcements, avatar, weapons })};
-      Date.now = () => Date.parse('2026-11-03T20:30:00Z');
+      const fixtures = ${JSON.stringify(source)};
+      Date.now = () => Date.parse('${now}');
       globalThis.fetch = async (url, options) => {
         const parsed = new URL(url);
         let json;
@@ -126,14 +162,37 @@ test("version-day 04:30 pipeline uses official sources and keeps numeric IDs and
     writeFileSync(join(work, "run.mjs"), mock);
     const result = spawnSync(process.execPath, ["run.mjs"], { cwd: work, encoding: "utf8" });
     assert.equal(result.status, 0, result.error?.message ?? result.stderr);
-    const events = JSON.parse(readFileSync(join(work, "src-tauri/src/data/gacha_events.json")));
-    assert.equal(events.find((e) => e.Version === "7.2" && e.Type === 301).UpOrangeList[0], 10000136);
-    for (const event of events) for (const id of [...event.UpOrangeList, ...event.UpPurpleList]) assert.equal(typeof id, "number");
-    const history = (rows) => rows.filter((e) => e.Version !== "7.2").map(({ Version, Type, From, UpOrangeList, UpPurpleList }) => ({ Version, Type, From, UpOrangeList, UpPurpleList }));
-    assert.deepEqual(history(events), history(before));
+    return { before, after: JSON.parse(readFileSync(join(work, "src-tauri/src/data/gacha_events.json"))) };
   } finally {
     assert.equal(dirname(realpathSync(work)), realpathSync(tmpdir()));
     assert.ok(basename(work).startsWith("official-gacha-test-"));
     rmSync(work, { recursive: true, force: true });
   }
+}
+
+const history = (rows) => rows.filter((e) => e.Version !== "7.2").map(({ Version, Type, From, UpOrangeList, UpPurpleList }) => ({ Version, Type, From, UpOrangeList, UpPurpleList }));
+
+test("version-day 04:30 pipeline uses official sources and keeps numeric IDs and history", () => {
+  const { before, after: events } = runPipeline({ announcements, avatar, weapons }, "2026-11-03T20:30:00Z");
+  assert.equal(events.find((e) => e.Version === "7.2" && e.Type === 301).UpOrangeList[0], 10000136);
+  for (const event of events) for (const id of [...event.UpOrangeList, ...event.UpPurpleList]) assert.equal(typeof id, "number");
+  assert.deepEqual(history(events), history(before));
+});
+
+test("half-switch day 04:30 pipeline adds the new banners and the chronicled wish without touching history", () => {
+  const { before, after: events } = runPipeline({ announcements: second, avatar, weapons }, "2026-11-23T20:30:00Z");
+  const secondHalf = events.filter((e) => e.Version === "7.2" && e.From === "2026-11-24T18:00:00+08:00");
+  assert.deepEqual(secondHalf.map((e) => e.Type), [301, 302, 400, 500]);
+  const by = (type) => secondHalf.find((e) => e.Type === type);
+  assert.deepEqual(by(301).UpOrangeList, [10000126]);
+  assert.deepEqual(by(400).UpOrangeList, [10000130]);
+  assert.deepEqual(by(302).UpOrangeList, [11519, 15516]);
+  assert.equal(by(500).Name, "炎天铸名");
+  assert.deepEqual(by(500).UpOrangeList, [10000111, 10000104, 10000103, 10000102, 10000101, 14519, 15514, 11516, 14516, 12513]);
+  assert.deepEqual(by(500).UpPurpleList, []);
+  assert.equal(by(500).To, "2026-12-15T14:59:59+08:00");
+  // 上半记录沿用现有文件，不被下半生成覆盖
+  const firstHalf = (rows) => rows.filter((e) => e.Version === "7.2" && e.From === "2026-11-04T06:00:00+08:00");
+  assert.deepEqual(firstHalf(events), firstHalf(before));
+  assert.deepEqual(history(events), history(before));
 });
