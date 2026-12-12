@@ -186,13 +186,18 @@ jobs:
       - name: Build APK
         run: npx tauri android build --apk --target aarch64
 
-      - name: Upload APK to GitHub Release
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Verify APK signature and release certificate before upload
+        shell: bash
         run: |
           mkdir -p dist
           cp src-tauri/gen/android/app/build/outputs/apk/universal/release/app-universal-release.apk \
             "dist/FrostDance_${VERSION}_android-arm64.apk"
+          bash scripts/verify-apk.sh "dist/FrostDance_${VERSION}_android-arm64.apk"
+
+      - name: Upload APK to GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
           gh release upload "v${VERSION}" "dist/FrostDance_${VERSION}_android-arm64.apk" \
             --clobber --repo "$GITHUB_REPOSITORY"
 
@@ -244,6 +249,9 @@ jobs:
         with:
           name: android-apk
           path: dist
+
+      - name: Verify Windows signatures and reject a modified installer before distribution
+        run: cargo run --locked --manifest-path scripts/verify-updater/Cargo.toml -- dist/latest.json dist/*_x64-setup.exe
 
       - name: Publish update assets and metadata to all channels
         env:

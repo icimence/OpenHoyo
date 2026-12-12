@@ -1,0 +1,11 @@
+[package]
+name = "verify-updater"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+# 在分发任务中单独运行，无需编译桌面应用或安装 WebView。
+[dependencies]
+base64 = "0.22"
+minisign-verify = "=0.2.5"
+serde_json = "1"

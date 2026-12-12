@@ -4,6 +4,7 @@ dist-ssr
 __pycache__/
 
 src-tauri/target
+scripts/verify-updater/target
 src-tauri/gen/schemas
 
 # updater 签名私钥（仅本地与 GitHub Secrets，严禁提交）

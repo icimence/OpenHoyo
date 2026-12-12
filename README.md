@@ -33,6 +33,21 @@ cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
 cargo fmt --manifest-path src-tauri/Cargo.toml --check
 ```
 
+### 核对安装包签名
+
+在仓库根目录执行以下命令，传入下载好的清单和安装包。检查不会安装文件或触发发布。
+
+```bash
+cargo run --locked --manifest-path scripts/verify-updater/Cargo.toml -- latest.json FrostDance_0.2.5_x64-setup.exe
+bash scripts/verify-apk.sh FrostDance_0.2.5_android-arm64.apk
+```
+
+Windows 检查使用应用内置公钥，验签库版本与更新器一致。工具会逐项验证文件与受信注释，再确认改动一个字节的内存副本会被拒绝。
+
+安卓检查需要 JDK 和指向 Android SDK 的 `ANDROID_HOME`，会核对 APK 签名及正式版证书的 SHA-256 指纹。计划轮换证书时需先确认旧版本可覆盖升级，再调整 `scripts/verify-apk.sh` 中的指纹。
+
+### UIGF 导入
+
 UIGF 导入会在后台按批写入 SQLite，并向前端发送 `uigf://progress` 事件。相同文件重复导入时，已有记录自动跳过。真实文件的往返验证可运行：
 
 ```bash

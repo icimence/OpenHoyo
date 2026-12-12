@@ -475,6 +475,28 @@ mod tests {
         }
     }
 
+    /// 启动按 store::list 读回账号，未过期的会话要能直接用于便笺请求。
+    #[test]
+    fn saved_session_can_be_reused_after_reload() {
+        let db = rusqlite::Connection::open_in_memory().unwrap();
+        store::init(&db).unwrap();
+        let saved = record(true, true, now_ms());
+        store::upsert(&db, &saved).unwrap();
+
+        let mut restored = store::list(&db).unwrap().pop().unwrap();
+        assert!(!session_tokens_due(&restored, false));
+        assert_eq!(restored.stoken, saved.stoken);
+        assert_eq!(
+            crate::daily_note::combined_cookie(&restored).unwrap(),
+            crate::daily_note::combined_cookie(&saved).unwrap()
+        );
+
+        restored.cookie_token_updated_at = now_ms() - COOKIE_TOKEN_TTL_MS - 1;
+        store::upsert(&db, &restored).unwrap();
+        let expired = store::list(&db).unwrap().pop().unwrap();
+        assert!(session_tokens_due(&expired, false));
+    }
+
     /// 刚登录强制换；凭证齐全且未超过 1 天则不换；缺任意一张或超过 1 天则成对重换
     #[test]
     fn session_tokens_refresh_by_force_absence_or_age() {

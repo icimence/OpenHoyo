@@ -8,6 +8,7 @@ on:
       - src/**
       - src-tauri/src/http.rs
       - src-tauri/src/update.rs
+      - src-tauri/Cargo.lock
       - src-tauri/tauri.conf.json
       - package*.json
   push:
@@ -18,6 +19,7 @@ on:
       - src/**
       - src-tauri/src/http.rs
       - src-tauri/src/update.rs
+      - src-tauri/Cargo.lock
       - src-tauri/tauri.conf.json
       - package*.json
 
@@ -40,4 +42,8 @@ jobs:
         run: node --experimental-strip-types --test scripts/official-gacha.test.mjs scripts/release-notes.test.mjs scripts/validate-gacha-icons.test.mjs src/html.test.mjs src/gacha-combined.test.mjs src/log.test.mjs
       - name: Verify distribution without publishing
         run: python -m unittest discover -s scripts -p test_publish_update.py
+      - name: Verify Tauri signature and tamper checks
+        run: cargo test --locked --manifest-path scripts/verify-updater/Cargo.toml
+      - name: Check APK verification script syntax
+        run: bash -n scripts/verify-apk.sh
       - run: npm run build

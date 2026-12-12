@@ -4,6 +4,7 @@ import importlib.util
 import json
 from pathlib import Path
 import tempfile
+import tomllib
 import unittest
 from unittest.mock import Mock, patch
 import urllib.error
@@ -82,6 +83,18 @@ class PublishUpdateTests(unittest.TestCase):
         self.assertRegex(caller, r"(?s)uses: \./\.github/workflows/release\.yml.*?with:.*?initial_gray: 10")
         self.assertIn("inputs.initial_gray || 0", callee)
         self.assertIn('--gray "$INITIAL_GRAY"', callee)
+
+    def test_signature_verifier_matches_the_desktop_updater(self):
+        root = Path(__file__).resolve().parents[1]
+
+        def verifier_packages(directory):
+            with (root / directory / "Cargo.lock").open("rb") as stream:
+                packages = tomllib.load(stream)["package"]
+            return [p for p in packages if p["name"] == "minisign-verify"]
+
+        desktop = verifier_packages("src-tauri")
+        self.assertEqual(len(desktop), 1)
+        self.assertEqual(verifier_packages("scripts/verify-updater"), desktop)
 
     def test_tauri_v1_api_asset_urls_resolve_the_real_installer_name_once(self):
         manifest = self.manifest()
