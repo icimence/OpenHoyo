@@ -15,8 +15,10 @@ import {
 } from "./api";
 import { img } from "./img";
 import { toast } from "./ui";
-import { abandonActiveGeetest, fetchWithVerification, isRiskError } from "./verify";
+import { fetchWithVerification, isRiskError } from "./verify";
 import { currentHardChallenge, hardChallengeStatus } from "./home-model";
+import { currentRoleOf } from "./role";
+import { createChronicleLoader } from "./chronicle-loader";
 
 // ---------------------------------------------------------------------------
 // 共享工具
@@ -160,45 +162,55 @@ function entryItem(title: string, caption: string, timeText: string, active: boo
   </button>`;
 }
 
-/** 单飞守卫（每页一份；页面重渲染时复位） */
-let refreshing = false;
-
-function resetGuards(): void {
-  refreshing = false;
-  abandonActiveGeetest();
+/** 每个页面只持有其挂载期间的状态，持久缓存由后端按账号、UID、玩法隔离。 */
+function bindHistory<T>(shell: Shell, userId: number, uid: string, kind: string,
+  title: string, publish: (records: T[]) => void): void {
+  const active = () => shell.root.isConnected;
+  const hint = shell.refreshBtn.parentElement?.querySelector<HTMLElement>(".dn-hint");
+  let failed = false;
+  const loader = createChronicleLoader<T>({
+    active,
+    readCache: () => api.chronicleList<T>(userId, uid, kind),
+    fetchRemote: async () => {
+      console.info(`[chronicle] ${title}刷新`);
+      const records = await fetchWithVerification(userId,
+        ch => api.chronicleRefresh<T>(userId, uid, kind, ch), active);
+      if (active()) console.info(`[chronicle] ${title}刷新完成，共 ${records.length} 期`);
+      return records;
+    },
+    publish,
+    busy: busy => {
+      shell.refreshBtn.disabled = busy;
+      if (busy) failed = false;
+      if (hint) hint.textContent = busy ? "正在刷新数据…" : failed
+        ? "刷新失败 · 仅显示当前角色的本地记录（如有）" : "数据来自米哈游游戏记录";
+    },
+    failed: error => {
+      failed = true;
+      const message = errText(error);
+      console.warn(`[chronicle] ${title}刷新失败: ${message}`);
+      if (!isRiskError(error)) toast(`${title}刷新失败: ${message}`, "error");
+    },
+  });
+  shell.refreshBtn.addEventListener("click", () => { void loader.refresh(); });
+  void loader.start();
 }
 
 // ---------------------------------------------------------------------------
 // 深境螺旋
 // ---------------------------------------------------------------------------
 
-/** 全部历史期（持久化，期号倒序） */
-let abyssPeriods: SpiralAbyss[] = [];
-let abyssIdx = 0;
-let abyssFloorIdx = 12;
-
-/** @internal 仅供离线渲染测试注入数据（构建产物不含调用方） */
-export const __testHooks = {
-  setAbyss(list: SpiralAbyss[]): void {
-    abyssPeriods = list;
-  },
-  setTheater(list: RoleCombatData[]): void {
-    theaterPeriods = list;
-  },
-  setHc(list: HcScheduleData[]): void {
-    hcPeriods = list;
-  },
-};
-
 export function renderAbyssPage(content: HTMLElement, currentUser: UserDto | undefined): void {
-  if (!currentUser || currentUser.game_roles.length === 0) {
+  const role = currentRoleOf(currentUser);
+  if (!currentUser || !role) {
     content.innerHTML = `<div class="page-header"><h2>深境螺旋</h2><p>每期挑战记录</p></div>
       <div class="placeholder-page"><div class="placeholder-card"><svg><use href="#i-unimplemented"/></svg>
       <div class="title">尚未登录</div><div class="desc">登录后可查看深境螺旋记录</div></div></div>`;
     return;
   }
-  resetGuards();
-  const role = currentUser.game_roles[0];
+  let abyssPeriods: SpiralAbyss[] = [];
+  let abyssIdx = 0;
+  let abyssFloorIdx = 12;
   const shell = pageShell(content, "深境螺旋", "每期挑战记录与统计（历史保存在本地）", "", "abyss-root");
 
   function renderList(): void {
@@ -321,68 +333,31 @@ export function renderAbyssPage(content: HTMLElement, currentUser: UserDto | und
     });
   }
 
-  async function refresh(): Promise<void> {
-    if (refreshing) {
-      return;
-    }
-    refreshing = true;
-    shell.refreshBtn.disabled = true;
-    console.info("[chronicle] 深境螺旋刷新");
-    try {
-      abyssPeriods = await fetchWithVerification(currentUser!.id, (ch) =>
-        api.chronicleRefresh<SpiralAbyss>(currentUser!.id, role.game_uid, "abyss", ch),
-      );
-      console.info(`[chronicle] 深境螺旋刷新完成，共 ${abyssPeriods.length} 期`);
-      abyssIdx = 0;
-      renderList();
-      renderDetail();
-    } catch (e) {
-      if (!isRiskError(e)) {
-        console.warn(`[chronicle] 深境螺旋刷新失败: ${errText(e)}`);
-        toast(`深境螺旋刷新失败: ${errText(e)}`, "error");
-      }
-    } finally {
-      refreshing = false;
-      shell.refreshBtn.disabled = false;
-    }
-  }
-
-  shell.refreshBtn.addEventListener("click", () => {
-    void refresh();
-  });
-  // 先秒读本地历史，再后台拉新合并
   renderList();
   renderDetail();
-  void api
-    .chronicleList<SpiralAbyss>(currentUser.id, role.game_uid, "abyss")
-    .then((list) => {
-      if (abyssPeriods.length === 0 && list.length > 0) {
-        abyssPeriods = list;
-        renderList();
-        renderDetail();
-      }
-    })
-    .catch(() => undefined);
-  void refresh();
+  bindHistory<SpiralAbyss>(shell, currentUser.id, role.game_uid, "abyss", "深境螺旋", records => {
+    abyssPeriods = records;
+    abyssIdx = 0;
+    abyssFloorIdx = 12;
+    renderList();
+    renderDetail();
+  });
 }
 
 // ---------------------------------------------------------------------------
 // 幻想真境剧诗
 // ---------------------------------------------------------------------------
 
-/** 全部历史期（持久化，期号倒序） */
-let theaterPeriods: RoleCombatData[] = [];
-let theaterIdx = 0;
-
 export function renderTheaterPage(content: HTMLElement, currentUser: UserDto | undefined): void {
-  if (!currentUser || currentUser.game_roles.length === 0) {
+  const role = currentRoleOf(currentUser);
+  if (!currentUser || !role) {
     content.innerHTML = `<div class="page-header"><h2>幻想真境剧诗</h2><p>每期挑战记录</p></div>
       <div class="placeholder-page"><div class="placeholder-card"><svg><use href="#i-unimplemented"/></svg>
       <div class="title">尚未登录</div><div class="desc">登录后可查看幻想真境剧诗记录</div></div></div>`;
     return;
   }
-  resetGuards();
-  const role = currentUser.game_roles[0];
+  let theaterPeriods: RoleCombatData[] = [];
+  let theaterIdx = 0;
   const shell = pageShell(content, "幻想真境剧诗", "每期挑战记录与统计", "", "theater-root");
 
   function renderList(): void {
@@ -502,72 +477,31 @@ export function renderTheaterPage(content: HTMLElement, currentUser: UserDto | u
     }
   }
 
-  async function refresh(): Promise<void> {
-    if (refreshing) {
-      return;
-    }
-    refreshing = true;
-    shell.refreshBtn.disabled = true;
-    try {
-      theaterPeriods = await fetchWithVerification(currentUser!.id, (ch) =>
-        api.chronicleRefresh<RoleCombatData>(currentUser!.id, role.game_uid, "theater", ch),
-      );
-      // 默认选中最近一个有数据的期
-      const idx = theaterPeriods.findIndex((d) => d.has_data);
-      theaterIdx = idx >= 0 ? idx : 0;
-      renderList();
-      renderDetail();
-    } catch (e) {
-      if (!isRiskError(e)) {
-        toast(`幻想真境剧诗刷新失败: ${errText(e)}`, "error");
-      }
-    } finally {
-      refreshing = false;
-      shell.refreshBtn.disabled = false;
-    }
-  }
-
-  shell.refreshBtn.addEventListener("click", () => {
-    void refresh();
-  });
-  // 先秒读本地历史，再后台拉新合并
   renderList();
   renderDetail();
-  void api
-    .chronicleList<RoleCombatData>(currentUser.id, role.game_uid, "theater")
-    .then((list) => {
-      if (theaterPeriods.length === 0 && list.length > 0) {
-        theaterPeriods = list;
-        theaterIdx = list.findIndex((d) => d.has_data);
-        if (theaterIdx < 0) {
-          theaterIdx = 0;
-        }
-        renderList();
-        renderDetail();
-      }
-    })
-    .catch(() => undefined);
-  void refresh();
+  bindHistory<RoleCombatData>(shell, currentUser.id, role.game_uid, "theater", "幻想真境剧诗", records => {
+    theaterPeriods = records;
+    theaterIdx = Math.max(0, records.findIndex(d => d.has_data));
+    renderList();
+    renderDetail();
+  });
 }
 
 // ---------------------------------------------------------------------------
 // 幽境危战
 // ---------------------------------------------------------------------------
 
-/** 全部历史期（持久化，期号倒序） */
-let hcPeriods: HcScheduleData[] = [];
-let hcIdx = 0;
-let hcMode = "single";
-
 export function renderHardChallengePage(content: HTMLElement, currentUser: UserDto | undefined): void {
-  if (!currentUser || currentUser.game_roles.length === 0) {
+  const role = currentRoleOf(currentUser);
+  if (!currentUser || !role) {
     content.innerHTML = `<div class="page-header"><h2>幽境危战</h2><p>每期挑战记录</p></div>
       <div class="placeholder-page"><div class="placeholder-card"><svg><use href="#i-unimplemented"/></svg>
       <div class="title">尚未登录</div><div class="desc">登录后可查看幽境危战记录</div></div></div>`;
     return;
   }
-  resetGuards();
-  const role = currentUser.game_roles[0];
+  let hcPeriods: HcScheduleData[] = [];
+  let hcIdx = 0;
+  let hcMode = "single";
   const shell = pageShell(content, "幽境危战", "每期挑战记录与统计", "", "hc-root");
 
   function selectPeriod(): void {
@@ -672,45 +606,12 @@ export function renderHardChallengePage(content: HTMLElement, currentUser: UserD
     });
   }
 
-  async function refresh(): Promise<void> {
-    if (refreshing) {
-      return;
-    }
-    refreshing = true;
-    shell.refreshBtn.disabled = true;
-    try {
-      hcPeriods = await fetchWithVerification(currentUser!.id, (ch) =>
-        api.chronicleRefresh<HcScheduleData>(currentUser!.id, role.game_uid, "hard", ch),
-      );
-      selectPeriod();
-      renderList();
-      renderDetail();
-    } catch (e) {
-      if (!isRiskError(e)) {
-        toast(`幽境危战刷新失败: ${errText(e)}`, "error");
-      }
-    } finally {
-      refreshing = false;
-      shell.refreshBtn.disabled = false;
-    }
-  }
-
-  shell.refreshBtn.addEventListener("click", () => {
-    void refresh();
-  });
-  // 先秒读本地历史，再后台拉新合并
   renderList();
   renderDetail();
-  void api
-    .chronicleList<HcScheduleData>(currentUser.id, role.game_uid, "hard")
-    .then((list) => {
-      if (hcPeriods.length === 0 && list.length > 0) {
-        hcPeriods = list;
-        selectPeriod();
-        renderList();
-        renderDetail();
-      }
-    })
-    .catch(() => undefined);
-  void refresh();
+  bindHistory<HcScheduleData>(shell, currentUser.id, role.game_uid, "hard", "幽境危战", records => {
+    hcPeriods = records;
+    selectPeriod();
+    renderList();
+    renderDetail();
+  });
 }

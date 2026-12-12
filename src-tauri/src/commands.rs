@@ -419,8 +419,12 @@ pub async fn gacha_refresh_by_manual(
 
 fn find_user(state: &AppState, user_id: i64) -> ApiResult<UserRecord> {
     let db = state.db.lock().unwrap();
+    find_user_in_db(&db, user_id)
+}
+
+fn find_user_in_db(db: &rusqlite::Connection, user_id: i64) -> ApiResult<UserRecord> {
     let records =
-        store::list(&db).map_err(|e| ApiError::retcode(-4, format!("数据库错误: {e}")))?;
+        store::list(db).map_err(|e| ApiError::retcode(-4, format!("数据库错误: {e}")))?;
     records
         .into_iter()
         .find(|r| r.id == user_id)
@@ -593,6 +597,23 @@ async fn prepare_record_user(
     })
 }
 
+fn record_owner(db: &rusqlite::Connection, user_id: i64, game_uid: &str) -> ApiResult<UserRecord> {
+    let rec = find_user_in_db(db, user_id)?;
+    if rec.game_roles.iter().any(|role| role.game_uid == game_uid) {
+        Ok(rec)
+    } else {
+        Err(ApiError::retcode(-6, "用户没有该游戏角色"))
+    }
+}
+
+fn validate_chronicle_kind(kind: &str) -> ApiResult<()> {
+    if matches!(kind, "abyss" | "theater" | "hard") {
+        Ok(())
+    } else {
+        Err(ApiError::retcode(-7, "未知的记录类型"))
+    }
+}
+
 /// 本地历史（秒回，不触网）：kind = abyss | theater | hard
 #[tauri::command]
 pub async fn chronicle_list(
@@ -601,10 +622,10 @@ pub async fn chronicle_list(
     game_uid: String,
     kind: String,
 ) -> ApiResult<Vec<serde_json::Value>> {
-    let _ = user_id;
+    validate_chronicle_kind(&kind)?;
     let db = state.db.lock().unwrap();
-    crate::game_record::list_periods(&db, &game_uid, &kind)
-        .map_err(|e| ApiError::retcode(-4, format!("数据库错误: {e}")))
+    record_owner(&db, user_id, &game_uid)?;
+    crate::game_record::list_periods(&db, user_id, &game_uid, &kind)
 }
 
 /// 拉取一类周期记录的官方数据（深境螺旋为本期与上期各一次）。
@@ -676,6 +697,11 @@ pub async fn chronicle_refresh(
     kind: String,
     challenge: Option<String>,
 ) -> ApiResult<Vec<serde_json::Value>> {
+    validate_chronicle_kind(&kind)?;
+    let revision = {
+        let db = state.db.lock().unwrap();
+        crate::game_record::next_revision(&db)?
+    };
     let mut user = prepare_record_user(&state, user_id, &game_uid, "chronicle").await?;
     let salts = salts(&state).await;
     let uid = user.role.game_uid.clone();
@@ -702,9 +728,12 @@ pub async fn chronicle_refresh(
     )
     .await?;
 
-    // 按期号 upsert 入库
-    {
-        let db = state.db.lock().unwrap();
+    // 按期号原子合并；中途失败时仍保留上次的完整缓存。
+    let records = {
+        let mut db = state.db.lock().unwrap();
+        // 不把已移除账号或角色的请求结果重新写入缓存。
+        record_owner(&db, user_id, &uid)?;
+        let tx = db.transaction().map_err(crate::game_record::db_err)?;
         for period in &fetched {
             let period_id = period
                 .get("schedule_id")
@@ -717,10 +746,15 @@ pub async fn chronicle_refresh(
                 })
                 .unwrap_or(0);
             if period_id > 0 {
-                crate::game_record::save_period(&db, &uid, &kind, period_id, period)?;
+                crate::game_record::save_period(
+                    &tx, user_id, &uid, &kind, period_id, period, revision,
+                )?;
             }
         }
-    }
+        let records = crate::game_record::list_periods(&tx, user_id, &uid, &kind)?;
+        tx.commit().map_err(crate::game_record::db_err)?;
+        records
+    };
     log::info!(
         "[chronicle] kind={kind} 拉取 {} 期并合并入库",
         fetched.len()
@@ -729,9 +763,7 @@ pub async fn chronicle_refresh(
     // 新记录里可能出现新角色/敌人的图片：同意本地保存时后台补下
     crate::static_res::sync_records_later(&app);
 
-    let db = state.db.lock().unwrap();
-    crate::game_record::list_periods(&db, &uid, &kind)
-        .map_err(|e| ApiError::retcode(-4, format!("数据库错误: {e}")))
+    Ok(records)
 }
 
 // ---------------------------------------------------------------------------
@@ -798,6 +830,10 @@ pub async fn avatar_property_refresh(
     game_uid: String,
     challenge: Option<String>,
 ) -> ApiResult<AvatarPropertyDto> {
+    let revision = {
+        let db = state.db.lock().unwrap();
+        crate::game_record::next_revision(&db)?
+    };
     let mut user = prepare_record_user(&state, user_id, &game_uid, "avatar_property").await?;
     let salts = salts(&state).await;
     let uid = user.role.game_uid.clone();
@@ -822,7 +858,6 @@ pub async fn avatar_property_refresh(
         },
     )
     .await?;
-    let rec = &mut user.rec;
     let AvatarPropertyDto {
         ref index,
         ref list,
@@ -836,22 +871,38 @@ pub async fn avatar_property_refresh(
             .map(|a| a.len())
             .unwrap_or_default()
     );
-    // 顺带回填游戏内头像（index.role.game_head_icon）到角色档案，侧边栏选中该角色时展示
-    if let Some(head) = crate::game_record::head_icon_of(index) {
-        if let Some(role) = rec.game_roles.iter_mut().find(|r| r.game_uid == uid) {
-            if role.avatar != head {
-                role.avatar = head.to_string();
-                if let Err(e) = service::save(&state, rec) {
-                    log::warn!("[avatar_property] 游戏头像回填保存失败: {e}");
-                }
-            }
-        }
-    }
-    // 落库：下次进入页面秒显缓存（kind=avatar_property 单条 upsert）
-    if let Ok(value) = serde_json::to_value(&dto) {
+    {
         let db = state.db.lock().unwrap();
-        if let Err(e) = crate::game_record::save_period(&db, &uid, "avatar_property", 0, &value) {
-            log::warn!("[avatar_property] 缓存写入失败: {e}");
+        let mut owner = record_owner(&db, user_id, &uid)?;
+        if let Ok(value) = serde_json::to_value(&dto) {
+            match crate::game_record::save_period(
+                &db, user_id, &uid, "avatar_property", 0, &value, revision,
+            ) {
+                Ok(true) => {
+                    // 仅使用最新账号记录更新头像，较早返回的数据不覆盖较新的头像。
+                    if let Some(head) = crate::game_record::head_icon_of(index) {
+                        if let Some(role) =
+                            owner.game_roles.iter_mut().find(|role| role.game_uid == uid)
+                        {
+                            if role.avatar != head {
+                                role.avatar = head.to_string();
+                                if let Err(e) = store::upsert(&db, &owner) {
+                                    log::warn!("[avatar_property] 游戏头像回填保存失败: {e}");
+                                }
+                            }
+                        }
+                    }
+                }
+                Ok(false) => {
+                    if let Some((raw, _)) =
+                        crate::game_record::cached_period(&db, user_id, &uid, "avatar_property", 0)?
+                    {
+                        return serde_json::from_str(&raw)
+                            .map_err(|e| ApiError::transport(format!("缓存解析失败: {e}")));
+                    }
+                }
+                Err(e) => log::warn!("[avatar_property] 缓存写入失败: {e}"),
+            }
         }
     }
     crate::static_res::sync_records_later(&app);
@@ -873,22 +924,12 @@ pub async fn avatar_property_cache(
     game_uid: String,
 ) -> ApiResult<Option<AvatarPropertyCacheDto>> {
     // 归属校验：该 uid 必须属于指定用户，避免越权读取
-    let rec = find_user(&state, user_id)?;
+    let db = state.db.lock().unwrap();
+    let rec = find_user_in_db(&db, user_id)?;
     if !rec.game_roles.iter().any(|r| r.game_uid == game_uid) {
         return Ok(None);
     }
-    let db = state.db.lock().unwrap();
-    let row = db
-        .query_row(
-            "SELECT data, updated_at FROM game_records WHERE uid = ?1 AND kind = 'avatar_property' AND period_id = 0",
-            rusqlite::params![game_uid],
-            |row| {
-                let raw: String = row.get(0)?;
-                let updated: i64 = row.get(1)?;
-                Ok((raw, updated))
-            },
-        )
-        .ok();
+    let row = crate::game_record::cached_period(&db, user_id, &game_uid, "avatar_property", 0)?;
     let Some((raw, updated_at)) = row else {
         return Ok(None);
     };

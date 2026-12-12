@@ -17,7 +17,7 @@ import { img } from "./img";
 import { isMobile } from "./platform";
 import { currentRoleOf } from "./role";
 import { bindSelect, selectTrigger } from "./select";
-import { closeDialog, openDialog, toast } from "./ui";
+import { toast } from "./ui";
 import { fetchWithVerification, isRiskError } from "./verify";
 
 function esc(s: string): string {
@@ -481,7 +481,6 @@ let viewsKey = "";
 let views: AvatarView[] = [];
 let currentId: number | null = null;
 let lastUpdated = 0;
-let refreshing = false;
 let tokens: SearchToken[] = [];
 let sortKind: SortKind = (localStorage.getItem(SORT_KEY) as SortKind | null) ?? "Default";
 let layout: "List" | "Grid" = localStorage.getItem(LAYOUT_KEY) === "Grid" ? "Grid" : "List";
@@ -555,7 +554,41 @@ export function renderAvatarPropertyPage(content: HTMLElement, user: UserDto | u
 
   content.innerHTML = `<div class="ap-page" id="ap-page"></div>`;
   const page = document.getElementById("ap-page")!;
-  const refresh = (): void => void doRefresh(user, role.game_uid, page);
+  const active = () => page.isConnected && viewsKey === key;
+  let refreshing = false;
+  let refreshed = false;
+  const refresh = (): void => {
+    if (!active() || refreshing) return;
+    refreshing = true;
+    const syncBtn = page.querySelector<HTMLButtonElement>("#ap-refresh, #ap-empty-refresh");
+    if (syncBtn) syncBtn.disabled = true;
+    page.setAttribute("aria-busy", "true");
+    console.info("[avatar_property] 同步角色信息…");
+    void fetchWithVerification(user.id, (ch) =>
+      api.avatarPropertyRefresh(user.id, role.game_uid, ch), active)
+      .then((dto) => {
+        if (!active()) return;
+        views = buildAvatarViews(dto);
+        refreshed = true;
+        lastUpdated = Date.now();
+        console.info(`[avatar_property] 同步完成（${views.length} 个角色）`);
+        toast(`已同步 ${views.length} 个角色`, "success");
+        renderMain(page, refresh);
+      })
+      .catch((e: unknown) => {
+        if (!active() || isRiskError(e)) return;
+        const message = e instanceof Error ? e.message : String(e);
+        console.warn(`[avatar_property] 同步失败: ${message}`);
+        toast(`同步失败: ${message}`, "error");
+      })
+      .finally(() => {
+        refreshing = false;
+        if (!active()) return;
+        page.removeAttribute("aria-busy");
+        const currentButton = page.querySelector<HTMLButtonElement>("#ap-refresh, #ap-empty-refresh");
+        if (currentButton) currentButton.disabled = false;
+      });
+  };
 
   if (views.length > 0) {
     renderMain(page, refresh);
@@ -566,13 +599,13 @@ export function renderAvatarPropertyPage(content: HTMLElement, user: UserDto | u
   void api
     .avatarPropertyCache(user.id, role.game_uid)
     .then((cached) => {
-      if (cached && viewsKey === key && views.length === 0) {
+      if (cached && active() && !refreshed && views.length === 0) {
         views = buildAvatarViews(cached.data);
         lastUpdated = cached.updated_at;
         console.info(`[avatar_property] 已加载本地缓存（${views.length} 个角色）`);
-        if (document.getElementById("ap-page") === page) {
-          renderMain(page, refresh);
-        }
+        renderMain(page, refresh);
+        const syncBtn = page.querySelector<HTMLButtonElement>("#ap-refresh");
+        if (syncBtn) syncBtn.disabled = refreshing;
       }
     })
     .catch((e: unknown) => console.warn(`[avatar_property] 缓存读取失败: ${e instanceof Error ? e.message : String(e)}`));
@@ -586,37 +619,6 @@ function renderEmpty(page: HTMLElement, refresh: () => void): void {
     </button>`,
   );
   document.getElementById("ap-empty-refresh")?.addEventListener("click", refresh);
-}
-
-async function doRefresh(user: UserDto, gameUid: string, page: HTMLElement): Promise<void> {
-  if (refreshing) {
-    return;
-  }
-  refreshing = true;
-  const key = viewsKey;
-  console.info("[avatar_property] 同步角色信息…");
-  openDialog("获取数据中", `<div class="ap-progress"><span class="ap-spin"></span></div>`, null, { cancelable: false });
-  try {
-    const dto = await fetchWithVerification(user.id, (ch) => api.avatarPropertyRefresh(user.id, gameUid, ch));
-    if (viewsKey !== key) {
-      return;
-    }
-    views = buildAvatarViews(dto);
-    lastUpdated = Date.now();
-    console.info(`[avatar_property] 同步完成（${views.length} 个角色）`);
-    toast(`已同步 ${views.length} 个角色`, "success");
-    if (document.getElementById("ap-page") === page) {
-      renderMain(page, () => void doRefresh(user, gameUid, page));
-    }
-  } catch (e) {
-    if (!isRiskError(e)) {
-      console.warn(`[avatar_property] 同步失败: ${e instanceof Error ? e.message : String(e)}`);
-      toast(`同步失败: ${e instanceof Error ? e.message : String(e)}`, "error");
-    }
-  } finally {
-    refreshing = false;
-    closeDialog();
-  }
 }
 
 // ---------------------------------------------------------------------------

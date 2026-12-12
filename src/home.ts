@@ -81,7 +81,7 @@ export function renderHomePage(content: HTMLElement, context: Context): () => vo
       holder.innerHTML = selectTrigger("home-role-select",options,role.game_uid);
       bindSelect(holder.querySelector('button')!,options,role.game_uid,uid => {
         console.info("[home] 切换当前角色");
-        selectRole(uid); context.roleChanged();
+        if (selectRole(user, uid)) context.roleChanged();
       });
     } else holder.textContent = user ? "尚无游戏角色" : "本地祈愿与游戏资讯";
   }

@@ -5,18 +5,12 @@ import { api, errText, isApiError, type DailyNoteData, type UserDto } from "./ap
 import { img } from "./img";
 import { toast } from "./ui";
 import { isMobile } from "./platform";
-import { abandonActiveGeetest, fetchWithVerification } from "./verify";
+import { fetchWithVerification } from "./verify";
 
-/** 每个角色的最新快照（uid -> data），供倒计时走针就地刷新 */
+/** 每个角色的最新快照（账号 + UID -> data），供倒计时走针就地刷新 */
 const snapshots = new Map<string, DailyNoteData>();
-/** 每个角色的最近错误（uid -> 展示信息），随快照一起参与卡片渲染，避免重渲染丢失 */
+/** 每个角色的最近错误（账号 + UID -> 展示信息），随快照一起参与卡片渲染，避免重渲染丢失 */
 const errors = new Map<string, { text: string; needVerify: boolean }>();
-let ticker: number | undefined;
-let autoRefresh: number | undefined;
-
-/** 单飞守卫：同一时刻只允许一轮刷新/验证流程 */
-let refreshing = false;
-
 function esc(s: string): string {
   const d = document.createElement("div");
   d.textContent = s;
@@ -204,22 +198,16 @@ function cardHtml(
 }
 
 /** 30 秒走针：只更新目标时刻文本（树脂/宝钱恢复时间随时间推移变为"已恢复完成"） */
-function startTicker(): void {
-  window.clearInterval(ticker);
-  ticker = window.setInterval(() => {
-    if (!document.getElementById("dn-root")) {
-      window.clearInterval(ticker);
-      ticker = undefined;
-      return;
-    }
-    document.querySelectorAll<HTMLElement>("#dn-root [data-cd-target]").forEach((el) => {
+function startTicker(root: HTMLElement): number {
+  return window.setInterval(() => {
+    root.querySelectorAll<HTMLElement>("[data-cd-target]").forEach((el) => {
       const target = Number(el.dataset.cdTarget);
       el.textContent = targetTime(target - Date.now() <= 0 ? 0 : target);
     });
   }, 30_000);
 }
 
-export function renderDailyNotePage(content: HTMLElement, currentUser: UserDto | undefined, openReminders?: () => void): void {
+export function renderDailyNotePage(content: HTMLElement, currentUser: UserDto | undefined, openReminders?: () => void): (() => void) | undefined {
   if (!currentUser) {
     content.innerHTML = `
       <div class="page-header"><h2>实时便签</h2><p>树脂、委托、派遣等游戏内实时数据</p></div>
@@ -233,9 +221,11 @@ export function renderDailyNotePage(content: HTMLElement, currentUser: UserDto |
 
   const roles = currentUser.game_roles;
 
-  // 页面重渲染（切换页签/HMR）时放弃上一轮未完成的验证流程并复位单飞守卫
-  abandonActiveGeetest();
-  refreshing = false;
+  const userId = currentUser.id;
+  const key = (uid: string) => `${userId}:${uid}`;
+  let alive = true;
+  let refreshing = false;
+  let verifying = false;
 
   content.innerHTML = `
     <div class="page-header"><h2>实时便签</h2><p>树脂、委托、派遣等游戏内实时数据</p></div>
@@ -246,11 +236,12 @@ export function renderDailyNotePage(content: HTMLElement, currentUser: UserDto |
     </div>
     <div id="dn-root" class="dn-grid">
       ${roles
-        .map((r) => cardHtml(r.game_uid, r, snapshots.get(r.game_uid), errors.get(r.game_uid), !snapshots.has(r.game_uid) && !errors.has(r.game_uid)))
+        .map((r) => cardHtml(r.game_uid, r, snapshots.get(key(r.game_uid)), errors.get(key(r.game_uid)), !snapshots.has(key(r.game_uid)) && !errors.has(key(r.game_uid))))
         .join("")}
     </div>`;
 
   const root = document.getElementById("dn-root")!;
+  const active = () => alive && root.isConnected;
   document.getElementById("dn-reminders")?.addEventListener("click", () => openReminders?.());
   const refreshBtn = document.getElementById("dn-refresh") as HTMLButtonElement;
 
@@ -258,26 +249,31 @@ export function renderDailyNotePage(content: HTMLElement, currentUser: UserDto |
   function renderCards(pending: boolean): void {
     root.innerHTML = roles
       .map((r) => {
-        const data = snapshots.get(r.game_uid);
-        const err = errors.get(r.game_uid);
+        const data = snapshots.get(key(r.game_uid));
+        const err = errors.get(key(r.game_uid));
         return cardHtml(r.game_uid, r, data, err, pending && !data && !err);
       })
       .join("");
     // 风控错误卡片上的"安全验证"入口
     root.querySelectorAll<HTMLButtonElement>(".dn-verify").forEach((btn) => {
       btn.addEventListener("click", () => {
+        const uid = btn.dataset.uid!;
+        if (!active() || refreshing || verifying) return;
+        verifying = true;
+        btn.disabled = true;
         void (async () => {
-          btn.disabled = true;
           try {
-            snapshots.set(
-              btn.dataset.uid!,
-              await fetchWithVerification(currentUser!.id, (ch) => api.dailyNote(currentUser!.id, btn.dataset.uid!, ch)),
-            );
-            errors.delete(btn.dataset.uid!);
+            const data = await fetchWithVerification(userId,
+              (ch) => api.dailyNote(userId, uid, ch), active);
+            if (!active()) return;
+            snapshots.set(key(uid), data);
+            errors.delete(key(uid));
             renderCards(false);
           } catch (e2) {
-            toast(`安全验证后仍失败: ${errText(e2)}`, "error");
-            btn.disabled = false;
+            if (active()) toast(`安全验证后仍失败: ${errText(e2)}`, "error");
+          } finally {
+            verifying = false;
+            if (active()) btn.disabled = false;
           }
         })();
       });
@@ -289,7 +285,7 @@ export function renderDailyNotePage(content: HTMLElement, currentUser: UserDto |
    *                  false=定时自动刷新：不弹验证码，错误卡片提供验证按钮
    */
   async function refresh(interactive: boolean): Promise<void> {
-    if (refreshing) {
+    if (!active() || refreshing || verifying) {
       return;
     }
     refreshing = true;
@@ -299,14 +295,16 @@ export function renderDailyNotePage(content: HTMLElement, currentUser: UserDto |
       for (const role of roles) {
         try {
           const data = interactive
-            ? await fetchWithVerification(currentUser!.id, (ch) => api.dailyNote(currentUser!.id, role.game_uid, ch))
-            : await api.dailyNote(currentUser!.id, role.game_uid);
-          snapshots.set(role.game_uid, data);
-          errors.delete(role.game_uid);
+            ? await fetchWithVerification(userId, (ch) => api.dailyNote(userId, role.game_uid, ch), active)
+            : await api.dailyNote(userId, role.game_uid);
+          if (!active()) return;
+          snapshots.set(key(role.game_uid), data);
+          errors.delete(key(role.game_uid));
         } catch (e) {
+          if (!active()) return;
           // 单个角色失败不影响其它角色卡片；错误状态入映射，随卡片一起渲染
           const needVerify = isApiError(e) && (e.code === 1034 || e.code === 5003);
-          errors.set(role.game_uid, { text: errText(e), needVerify });
+          errors.set(key(role.game_uid), { text: errText(e), needVerify });
           if (!needVerify && roles.length === 1) {
             toast(`实时便签刷新失败: ${errText(e)}`, "error");
           }
@@ -317,7 +315,7 @@ export function renderDailyNotePage(content: HTMLElement, currentUser: UserDto |
       renderCards(false);
     } finally {
       refreshing = false;
-      refreshBtn.disabled = false;
+      if (active()) refreshBtn.disabled = false;
     }
   }
 
@@ -325,17 +323,13 @@ export function renderDailyNotePage(content: HTMLElement, currentUser: UserDto |
     void refresh(true);
   });
 
-  window.clearInterval(autoRefresh);
-  autoRefresh = window.setInterval(() => {
-    if (!document.getElementById("dn-root")) {
-      window.clearInterval(autoRefresh);
-      autoRefresh = undefined;
-      return;
-    }
-    void refresh(false);
-  }, 8 * 60 * 1000);
-
-  startTicker();
-  // 进入页面即拉取；被风控拦截时直接弹出安全验证，无需再点"安全验证"按钮
+  const autoRefresh = window.setInterval(() => { void refresh(false); }, 8 * 60 * 1000);
+  const ticker = startTicker(root);
+  // 进入页面即拉取；被风控拦截时直接弹出安全验证
   void refresh(true);
+  return () => {
+    alive = false;
+    window.clearInterval(autoRefresh);
+    window.clearInterval(ticker);
+  };
 }

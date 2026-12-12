@@ -27,46 +27,92 @@ pub fn init_tables(conn: &rusqlite::Connection) -> rusqlite::Result<()> {
             data       TEXT    NOT NULL,
             updated_at INTEGER NOT NULL,
             PRIMARY KEY (uid, kind, period_id)
-        );",
+        );
+        CREATE TABLE IF NOT EXISTS game_records_scoped (
+            user_id    INTEGER NOT NULL,
+            uid        TEXT    NOT NULL,
+            kind       TEXT    NOT NULL,
+            period_id  INTEGER NOT NULL,
+            data       TEXT    NOT NULL,
+            updated_at INTEGER NOT NULL,
+            revision   INTEGER NOT NULL,
+            PRIMARY KEY (user_id, uid, kind, period_id)
+        );
+        CREATE TABLE IF NOT EXISTS game_record_revision (
+            singleton INTEGER PRIMARY KEY CHECK(singleton = 1),
+            value INTEGER NOT NULL
+        );
+        INSERT OR IGNORE INTO game_record_revision VALUES (1, 0);",
     )
 }
 
-fn db_err(e: rusqlite::Error) -> ApiError {
+/// Reserve a revision while the caller holds the database mutex, before awaiting HTTP.
+pub fn next_revision(conn: &rusqlite::Connection) -> ApiResult<i64> {
+    conn.execute("UPDATE game_record_revision SET value = value + 1 WHERE singleton = 1", [])
+        .map_err(db_err)?;
+    conn.query_row("SELECT value FROM game_record_revision WHERE singleton = 1", [], |row| row.get(0))
+        .map_err(db_err)
+}
+
+pub(crate) fn db_err(e: rusqlite::Error) -> ApiError {
     ApiError::retcode(-4, format!("数据库错误: {e}"))
 }
 
-/// upsert 一期记录
+/// upsert 一期记录；返回是否落库，旧请求完成时不会覆盖较新的同一期数据。
 pub fn save_period(
     conn: &rusqlite::Connection,
+    user_id: i64,
     uid: &str,
     kind: &str,
     period_id: i64,
     data: &serde_json::Value,
-) -> ApiResult<()> {
+    revision: i64,
+) -> ApiResult<bool> {
     let json =
         serde_json::to_string(data).map_err(|e| ApiError::transport(format!("序列化失败: {e}")))?;
-    conn.execute(
-        "INSERT INTO game_records (uid, kind, period_id, data, updated_at) VALUES (?1, ?2, ?3, ?4, ?5)
-         ON CONFLICT(uid, kind, period_id) DO UPDATE SET data = excluded.data, updated_at = excluded.updated_at",
-        rusqlite::params![uid, kind, period_id, json, crate::service::now_ms()],
+    let changed = conn.execute(
+        "INSERT INTO game_records_scoped (user_id, uid, kind, period_id, data, updated_at, revision) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
+         ON CONFLICT(user_id, uid, kind, period_id) DO UPDATE SET data = excluded.data, updated_at = excluded.updated_at, revision = excluded.revision
+         WHERE excluded.revision >= game_records_scoped.revision",
+        rusqlite::params![user_id, uid, kind, period_id, json, crate::service::now_ms(), revision],
     )
     .map_err(db_err)?;
-    Ok(())
+    Ok(changed > 0)
 }
 
-/// 读取某 uid 某玩法的全部历史期（期号倒序，最新在前）
+/// 读取指定账号的单条缓存和更新时间，不读取无账号归属的旧表。
+pub fn cached_period(
+    conn: &rusqlite::Connection,
+    user_id: i64,
+    uid: &str,
+    kind: &str,
+    period_id: i64,
+) -> ApiResult<Option<(String, i64)>> {
+    use rusqlite::OptionalExtension;
+    conn.query_row(
+        "SELECT data, updated_at FROM game_records_scoped
+         WHERE user_id = ?1 AND uid = ?2 AND kind = ?3 AND period_id = ?4",
+        rusqlite::params![user_id, uid, kind, period_id],
+        |row| Ok((row.get(0)?, row.get(1)?)),
+    )
+    .optional()
+    .map_err(db_err)
+}
+
+/// 读取指定账号、UID、玩法的全部历史期；不回退到无归属的旧表。
 pub fn list_periods(
     conn: &rusqlite::Connection,
+    user_id: i64,
     uid: &str,
     kind: &str,
 ) -> ApiResult<Vec<serde_json::Value>> {
     let mut stmt = conn
         .prepare(
-            "SELECT data FROM game_records WHERE uid = ?1 AND kind = ?2 ORDER BY period_id DESC",
+            "SELECT data FROM game_records_scoped WHERE user_id = ?1 AND uid = ?2 AND kind = ?3 ORDER BY period_id DESC",
         )
         .map_err(db_err)?;
     let rows = stmt
-        .query_map(rusqlite::params![uid, kind], |row| {
+        .query_map(rusqlite::params![user_id, uid, kind], |row| {
             let raw: String = row.get(0)?;
             Ok(serde_json::from_str::<serde_json::Value>(&raw).unwrap_or(serde_json::Value::Null))
         })
@@ -75,6 +121,46 @@ pub fn list_periods(
         .filter_map(|r| r.ok())
         .filter(|v| !v.is_null())
         .collect())
+}
+
+#[cfg(test)]
+mod scoped_record_tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn history_isolated_by_account_uid_and_kind() {
+        let db = rusqlite::Connection::open_in_memory().unwrap();
+        init_tables(&db).unwrap();
+        db.execute("INSERT INTO game_records VALUES ('A', 'abyss', 99, '{}', 0)", []).unwrap();
+        assert!(list_periods(&db, 1, "A", "abyss").unwrap().is_empty());
+        for (user, uid, kind, value) in [(1, "A", "abyss", 1), (2, "A", "abyss", 2),
+            (1, "B", "abyss", 3), (1, "A", "hard", 4), (1, "A", "theater", 5)] {
+            save_period(&db, user, uid, kind, 1, &json!(value), next_revision(&db).unwrap()).unwrap();
+            assert_eq!(list_periods(&db, user, uid, kind).unwrap(), vec![json!(value)]);
+        }
+        save_period(&db, 1, "A", "abyss", 2, &json!(10), next_revision(&db).unwrap()).unwrap();
+        save_period(&db, 1, "A", "abyss", 1, &json!(11), next_revision(&db).unwrap()).unwrap();
+        assert_eq!(list_periods(&db, 1, "A", "abyss").unwrap(), vec![json!(10), json!(11)]);
+        assert_eq!(list_periods(&db, 2, "A", "abyss").unwrap(), vec![json!(2)]);
+        assert_eq!(list_periods(&db, 1, "B", "abyss").unwrap(), vec![json!(3)]);
+        assert_eq!(list_periods(&db, 1, "A", "hard").unwrap(), vec![json!(4)]);
+        assert_eq!(list_periods(&db, 1, "A", "theater").unwrap(), vec![json!(5)]);
+        assert!(list_periods(&db, 3, "A", "abyss").unwrap().is_empty());
+    }
+
+    #[test]
+    fn delayed_refresh_cannot_overwrite_newer_same_scope() {
+        let db = rusqlite::Connection::open_in_memory().unwrap();
+        init_tables(&db).unwrap();
+        let old = next_revision(&db).unwrap();
+        let new = next_revision(&db).unwrap();
+        save_period(&db, 1, "A", "abyss", 1, &json!("new"), new).unwrap();
+        save_period(&db, 1, "A", "abyss", 1, &json!("old"), old).unwrap();
+        // The older result may still contribute a previously unseen historical period.
+        save_period(&db, 1, "A", "abyss", 2, &json!("history"), old).unwrap();
+        assert_eq!(list_periods(&db, 1, "A", "abyss").unwrap(), vec![json!("history"), json!("new")]);
+    }
 }
 
 /// 通用拉取：GameRecord 系 GET 接口，返回整个 data JSON

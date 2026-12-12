@@ -13,7 +13,7 @@ import { initReminderLifecycle } from "./reminders";
 import { api, errText, type CaptchaRisk, type UserDto } from "./api";
 import { renderGachaPage } from "./gacha";
 import { geetestVerify } from "./geetest";
-import { ROLE_KEY, currentRoleOf, selectRole } from "./role";
+import { currentRoleOf, selectRole } from "./role";
 import {
   closeDialog,
   onDialogCancel,
@@ -30,6 +30,7 @@ import { initTheme, renderSettingsPage } from "./settings";
 import { renderAvatarPropertyPage } from "./avatarproperty";
 import { renderDailyNotePage } from "./dailynote";
 import { renderAbyssPage, renderHardChallengePage, renderTheaterPage } from "./chronicle";
+import { abandonActiveGeetest } from "./verify";
 import { closeFlyout } from "./flyout";
 import { runGuideIfNeeded } from "./guide";
 import { initPlatform, isMobile, moveTaskToBack } from "./platform";
@@ -205,6 +206,7 @@ async function initMobileBack(): Promise<void> {
 }
 
 function renderPage(): void {
+  abandonActiveGeetest();
   disposePage?.();
   disposePage = undefined;
   const content = document.getElementById("content")!;
@@ -242,7 +244,7 @@ function renderPage(): void {
   } else if (currentPage === "setting") {
     void renderSettingsPage(content, currentUser());
   } else if (currentPage === "dailynote") {
-    renderDailyNotePage(content, currentUser(), () => {
+    disposePage = renderDailyNotePage(content, currentUser(), () => {
       localStorage.setItem("hoyo-settings-tab", "reminders");
       currentPage = "setting"; renderNav(); renderPage();
     });
@@ -510,11 +512,11 @@ function renderUserFlyout(): void {
   flyout.querySelectorAll<HTMLElement>(".role-row").forEach((row) => {
     row.addEventListener("click", () => {
       const uid = row.dataset.role ?? "";
-      if (localStorage.getItem(ROLE_KEY) !== uid) {
-        selectRole(uid);
+      if (cur && currentRoleOf(cur)?.game_uid !== uid && selectRole(cur, uid)) {
         hideFlyout();
-        // 选定角色全局生效：刷新侧边栏头像与各页数据
-        void reload().catch((e: unknown) => toast(errText(e), "error"));
+        // 选中角色是本地状态，立即重建页面；不要等待 listUsers 网络/IPC。
+        renderFooterUser();
+        renderPage();
         toast("已切换当前角色", "success");
       } else {
         hideFlyout();

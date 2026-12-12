@@ -43,8 +43,10 @@ interface GeetestObj {
  * 页内极验滑块（对应 GeetestWebView2ContentProvider 的 NavigateToString 页面）：
  * product=bind 模式 onReady 自动弹出，成功后 resolve getValidate() 结果。
  */
-function runGeetest(gt: string, challenge: string): Promise<{ geetest_challenge: string; geetest_validate: string } | null> {
+function runGeetest(gt: string, challenge: string, active: () => boolean): Promise<{ geetest_challenge: string; geetest_validate: string } | null> {
   return new Promise((resolve) => {
+    if (!active()) { resolve(null); return; }
+    abandonActiveGeetest();
     openDialog("安全验证", '<div id="geetest-div"></div><p class="hint">请完成滑块验证以继续</p>', null);
     let settled = false;
     const finish = (v: { geetest_challenge: string; geetest_validate: string } | null): void => {
@@ -63,6 +65,7 @@ function runGeetest(gt: string, challenge: string): Promise<{ geetest_challenge:
 
     void ensureGtJs()
       .then(() => {
+        if (settled || !active()) { finish(null); return; }
         const init = (window as unknown as { initGeetest?: (opts: Record<string, unknown>, cb: (obj: GeetestObj) => void) => void }).initGeetest;
         if (!init) {
           finish(null);
@@ -78,10 +81,13 @@ function runGeetest(gt: string, challenge: string): Promise<{ geetest_challenge:
             api_server: "api.geetest.com",
           },
           (captchaObj) => {
+            if (settled || !active()) { finish(null); return; }
             captchaObj.onReady(() => {
+              if (settled || !active()) { finish(null); return; }
               captchaObj.verify();
             });
             captchaObj.onSuccess(() => {
+              if (settled || !active()) { finish(null); return; }
               const validate = captchaObj.getValidate();
               if (validate) {
                 finish({
@@ -91,14 +97,14 @@ function runGeetest(gt: string, challenge: string): Promise<{ geetest_challenge:
               }
             });
             captchaObj.onError(() => {
-              toast("验证出错，请稍后重试", "error");
+              if (!settled && active()) toast("验证出错，请稍后重试", "error");
               finish(null);
             });
           },
         );
       })
       .catch(() => {
-        toast("极验脚本加载失败，请检查网络", "error");
+        if (!settled && active()) toast("极验脚本加载失败，请检查网络", "error");
         finish(null);
       });
   });
@@ -108,17 +114,19 @@ function runGeetest(gt: string, challenge: string): Promise<{ geetest_challenge:
  * 带风控验证的请求：request 换成实际调用（challenge 参数透传给后端做挑战头重试）。
  * 命中风控 → 申请验证 → 弹滑块 → 换 xrpc-challenge → 重试。
  */
-export async function fetchWithVerification<T>(userId: number, request: (challenge?: string) => Promise<T>): Promise<T> {
+export async function fetchWithVerification<T>(userId: number, request: (challenge?: string) => Promise<T>, active: () => boolean = () => true): Promise<T> {
+  if (!active()) throw new Error("页面已切换");
   try {
     return await request();
   } catch (e) {
-    if (!isRiskError(e)) {
+    if (!active() || !isRiskError(e)) {
       throw e;
     }
     console.warn(`[verify] 请求被风控拦截（${errText(e)}），发起极验验证`);
     const verification = await api.cardCreateVerification(userId);
-    const validated = await runGeetest(verification.gt, verification.challenge);
-    if (!validated) {
+    if (!active()) throw e;
+    const validated = await runGeetest(verification.gt, verification.challenge, active);
+    if (!active() || !validated) {
       console.warn("[verify] 用户取消或验证未完成");
       throw e;
     }
@@ -127,6 +135,7 @@ export async function fetchWithVerification<T>(userId: number, request: (challen
       validated.geetest_challenge,
       validated.geetest_validate,
     );
+    if (!active()) throw e;
     console.info("[verify] 拿到挑战头，携带重试原请求");
     return request(xrpcChallenge);
   }

@@ -376,7 +376,7 @@ fn collect_strings(v: &serde_json::Value, out: &mut HashSet<String>) {
 fn record_urls(state: &AppState) -> Vec<String> {
     let mut set = HashSet::new();
     let db = state.db.lock().unwrap();
-    if let Ok(mut stmt) = db.prepare("SELECT data FROM game_records") {
+    if let Ok(mut stmt) = db.prepare("SELECT data FROM game_records UNION ALL SELECT data FROM game_records_scoped") {
         if let Ok(rows) = stmt.query_map([], |row| row.get::<_, String>(0)) {
             for raw in rows.flatten() {
                 if let Ok(v) = serde_json::from_str::<serde_json::Value>(&raw) {
