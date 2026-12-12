@@ -4,10 +4,31 @@
 // 打到 webview 控制台），把前端日志写进文件必须调用它的 info/warn/error 函数。
 // 这里挂接 console.info/warn/error 统一转发，业务代码只需照常 console.info(...)。
 //
-// 注意：不要同时调用 attachConsole——那会把后端日志回显到 console，再次触发本桥形成回环。
-// forwarding 守卫仅防御意外的重入。
+// 注意：不要同时调用 attachConsole——那会把后端日志回显到 console。万一被回显，
+// 回显内容以本桥加的 [js] 前缀开头，会被直接丢弃，不会形成回环。
 
-let forwarding = false;
+type Level = "info" | "warn" | "error";
+
+const LEVELS: readonly Level[] = ["info", "warn", "error"];
+
+type Sink = (level: Level, line: string) => Promise<void>;
+
+const pluginSink: Sink = async (level, line) => {
+  const plug = await import("@tauri-apps/plugin-log");
+  await plug[level](line);
+};
+
+// 转发串行排队：写一条日志要等一次 IPC 往返，期间到达的日志排队等待。
+// 不能用「正在转发就丢弃」的开关——同一步内的连续日志会只剩第一条，报错往往正是这样丢的。
+let queue: Promise<void> = Promise.resolve();
+
+function forward(sink: Sink, level: Level, text: string): void {
+  queue = queue
+    .then(() => sink(level, `[js] ${text}`))
+    .catch(() => {
+      // 插件不可用（如单元测试环境）时静默
+    });
+}
 
 function fmt(args: unknown[]): string {
   return args
@@ -23,27 +44,27 @@ function fmt(args: unknown[]): string {
     .join(" ");
 }
 
-async function forward(level: "info" | "warn" | "error", args: unknown[]): Promise<void> {
-  if (forwarding) return;
-  forwarding = true;
-  try {
-    const plug = await import("@tauri-apps/plugin-log");
-    await plug[level === "warn" ? "warn" : level === "error" ? "error" : "info"](`[js] ${fmt(args)}`);
-  } catch {
-    // 插件不可用（如单元测试环境）时静默
-  } finally {
-    forwarding = false;
+/**
+ * 把 target 的 info/warn/error 挂接到日志文件。
+ * 返回的函数等待已排队的日志全部写出（测试用）。
+ */
+export function bridgeConsole(
+  target: Pick<Console, "info" | "warn" | "error">,
+  sink: Sink = pluginSink,
+): () => Promise<void> {
+  for (const level of LEVELS) {
+    const orig = target[level].bind(target);
+    target[level] = (...args: unknown[]) => {
+      orig(...args);
+      const text = fmt(args);
+      if (!text.startsWith("[js] ")) forward(sink, level, text);
+    };
   }
+  return () => queue;
 }
 
 /** 在 main() 最早期调用：此后所有 console.info/warn/error 都会进入日志文件 */
 export function initFrontendLog(): void {
-  for (const level of ["info", "warn", "error"] as const) {
-    const orig = console[level].bind(console);
-    console[level] = (...args: unknown[]) => {
-      orig(...args);
-      void forward(level, args);
-    };
-  }
+  bridgeConsole(console);
   console.info("前端日志桥已挂接");
 }

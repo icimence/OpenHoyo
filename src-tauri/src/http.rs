@@ -75,7 +75,9 @@ pub struct RequestSpec {
     pub ds: Option<DsSpec>,
     /// 覆盖默认 device_id 头（二维码登录显式传 id53）
     pub device_id_override: Option<String>,
-    /// 额外请求头（如风控会话 x-rpc-aigis）
+    /// 风控会话头 x-rpc-aigis 的值（人机验证通过后回传）
+    pub aigis: Option<String>,
+    /// 额外请求头
     pub extra_headers: Vec<(String, String)>,
     pub response_format: ResponseFormat,
     pub timeout: Duration,
@@ -100,6 +102,7 @@ impl RequestSpec {
             referer: None,
             ds: None,
             device_id_override: None,
+            aigis: None,
             extra_headers: Vec::new(),
             response_format: ResponseFormat::Envelope,
             timeout: Duration::from_secs(20),
@@ -117,6 +120,7 @@ impl RequestSpec {
             referer: None,
             ds: None,
             device_id_override: None,
+            aigis: None,
             extra_headers: Vec::new(),
             response_format: ResponseFormat::Envelope,
             timeout: Duration::from_secs(20),
@@ -161,6 +165,12 @@ impl RequestSpec {
         self
     }
 
+    /// 风控会话头 x-rpc-aigis：替换 XRpc2 档位的空默认值，保证该头只有一个值
+    pub fn with_aigis(mut self, aigis: &str) -> Self {
+        self.aigis = Some(aigis.to_string());
+        self
+    }
+
     pub fn with_header(mut self, key: &str, value: impl Into<String>) -> Self {
         self.extra_headers.push((key.to_string(), value.into()));
         self
@@ -183,18 +193,93 @@ pub async fn request<T: DeserializeOwned>(
     // 请求追踪：query 中可能含 authkey/stoken 等凭证，日志只保留路径
     let started = std::time::Instant::now();
     let url_path = spec.url.split('?').next().unwrap_or(&spec.url).to_string();
-    log::info!("[http] {} {}", spec.method, url_path);
+    let method = spec.method.clone();
+    let response_format = spec.response_format;
+    log::info!("[http] {} {}", method, url_path);
 
+    let req = build(client, salts, devices, spec);
+
+    let resp = match req.send().await {
+        Ok(r) => r,
+        Err(e) => {
+            let e = e.without_url();
+            log::warn!("[http] {} {} → 网络错误: {e}", method, url_path);
+            return Err(ApiError::transport(e.to_string()));
+        }
+    };
+    let aigis = resp
+        .headers()
+        .get("X-Rpc-Aigis")
+        .and_then(|v| v.to_str().ok())
+        .map(|s| s.to_string());
+    let status = resp.status();
+    let bytes = match resp.bytes().await {
+        Ok(b) => b,
+        Err(e) => {
+            let e = e.without_url();
+            log::warn!(
+                "[http] {} {} → 读取响应失败: HTTP {status}, {e}",
+                method,
+                url_path
+            );
+            return Err(ApiError::transport(format!("HTTP {status}, {e}")));
+        }
+    };
+    let envelope: Envelope<T> = match decode_response(response_format, status, &bytes) {
+        Ok(e) => e,
+        Err(e) => {
+            log::warn!(
+                "[http] {} {} → 响应解析失败: HTTP {status}, {e}",
+                method,
+                url_path
+            );
+            return Err(ApiError::transport(format!(
+                "HTTP {status}, 响应解析失败: {e}"
+            )));
+        }
+    };
+
+    if envelope.retcode == 0 {
+        log::info!(
+            "[http] {} {} → OK（{}ms）",
+            method,
+            url_path,
+            started.elapsed().as_millis()
+        );
+    } else {
+        log::warn!(
+            "[http] {} {} → retcode={} {}（{}ms）",
+            method,
+            url_path,
+            envelope.retcode,
+            envelope.message,
+            started.elapsed().as_millis()
+        );
+    }
+
+    Ok(HoyoResponse { envelope, aigis })
+}
+
+/// 组装请求（伪装头、Cookie、DS、风控会话），不含发送与解析
+fn build(
+    client: &reqwest::Client,
+    salts: &Salts,
+    devices: &Devices,
+    spec: RequestSpec,
+) -> reqwest::RequestBuilder {
     let body_str = spec
         .query_body
         .as_ref()
         .map(|v| serde_json::to_string(v).unwrap_or_default());
 
-    let mut req = client
-        .request(spec.method.clone(), &spec.url)
-        .timeout(spec.timeout);
+    let mut req = client.request(spec.method, &spec.url).timeout(spec.timeout);
 
     req = apply_profile(req, spec.profile, salts, devices);
+    // x-rpc-aigis 只发一个：有风控会话用会话值，否则为原版的空默认值。
+    // reqwest 的 header() 是追加语义，若先加空默认值再追加会话值，会发出两个同名头。
+    if let Profile::XRpc2 = spec.profile {
+        req = req.header("x-rpc-aigis", spec.aigis.as_deref().unwrap_or(""));
+    }
 
     if let Some(id) = &spec.device_id_override {
         req = req.header("x-rpc-device_id", id);
@@ -242,66 +327,7 @@ pub async fn request<T: DeserializeOwned>(
             .header(reqwest::header::CONTENT_TYPE, "application/json")
             .body(body.clone());
     }
-
-    let resp = match req.send().await {
-        Ok(r) => r,
-        Err(e) => {
-            let e = e.without_url();
-            log::warn!("[http] {} {} → 网络错误: {e}", spec.method, url_path);
-            return Err(ApiError::transport(e.to_string()));
-        }
-    };
-    let aigis = resp
-        .headers()
-        .get("X-Rpc-Aigis")
-        .and_then(|v| v.to_str().ok())
-        .map(|s| s.to_string());
-    let status = resp.status();
-    let bytes = match resp.bytes().await {
-        Ok(b) => b,
-        Err(e) => {
-            let e = e.without_url();
-            log::warn!(
-                "[http] {} {} → 读取响应失败: HTTP {status}, {e}",
-                spec.method,
-                url_path
-            );
-            return Err(ApiError::transport(format!("HTTP {status}, {e}")));
-        }
-    };
-    let envelope: Envelope<T> = match decode_response(spec.response_format, status, &bytes) {
-        Ok(e) => e,
-        Err(e) => {
-            log::warn!(
-                "[http] {} {} → 响应解析失败: HTTP {status}, {e}",
-                spec.method,
-                url_path
-            );
-            return Err(ApiError::transport(format!(
-                "HTTP {status}, 响应解析失败: {e}"
-            )));
-        }
-    };
-
-    if envelope.retcode == 0 {
-        log::info!(
-            "[http] {} {} → OK（{}ms）",
-            spec.method,
-            url_path,
-            started.elapsed().as_millis()
-        );
-    } else {
-        log::warn!(
-            "[http] {} {} → retcode={} {}（{}ms）",
-            spec.method,
-            url_path,
-            envelope.retcode,
-            envelope.message,
-            started.elapsed().as_millis()
-        );
-    }
-
-    Ok(HoyoResponse { envelope, aigis })
+    req
 }
 
 fn decode_response<T: DeserializeOwned>(
@@ -348,7 +374,6 @@ fn apply_profile(
         Profile::XRpc2 => {
             req = req
                 .header(reqwest::header::USER_AGENT, salts.cn_user_agent())
-                .header("x-rpc-aigis", "")
                 .header("x-rpc-app_id", constants::APP_ID_BBS)
                 .header("x-rpc-app_version", &salts.cn_version)
                 .header("x-rpc-client_type", "2")
@@ -428,5 +453,33 @@ mod tests {
         assert_eq!(result.retcode, 10001);
         assert_eq!(result.message, "expired");
         assert!(result.data.is_none());
+    }
+
+    /// 风控会话头只能有一个值：空默认值与会话值互斥，否则服务端读到的可能是空的那个
+    #[test]
+    fn risk_session_header_is_sent_exactly_once() {
+        let client = reqwest::Client::new();
+        let salts = Salts::default();
+        let devices = Devices::new();
+        let aigis = |spec: RequestSpec| {
+            let request = build(&client, &salts, &devices, spec).build().unwrap();
+            request
+                .headers()
+                .get_all("x-rpc-aigis")
+                .iter()
+                .map(|v| v.to_str().unwrap().to_string())
+                .collect::<Vec<String>>()
+        };
+        let url = "https://example.invalid/";
+        assert_eq!(aigis(RequestSpec::post(url, Profile::XRpc2, serde_json::json!({}))), [""]);
+        assert_eq!(
+            aigis(
+                RequestSpec::post(url, Profile::XRpc2, serde_json::json!({}))
+                    .with_aigis("session;base64")
+            ),
+            ["session;base64"]
+        );
+        // 其它档位不带该头
+        assert!(aigis(RequestSpec::post(url, Profile::XRpc5, serde_json::json!({}))).is_empty());
     }
 }

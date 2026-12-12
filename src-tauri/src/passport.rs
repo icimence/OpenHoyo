@@ -83,7 +83,8 @@ pub async fn create_login_captcha(
             is_prod_body: false,
         });
     if let Some(a) = aigis {
-        spec = spec.with_header("x-rpc-aigis", a);
+        log::info!("[passport] createLoginCaptcha 携带人机验证结果重试");
+        spec = spec.with_aigis(a);
     }
     let resp = http::request::<MobileCaptchaData>(client, salts, devices, spec).await?;
 
@@ -128,7 +129,8 @@ pub async fn login_by_mobile_captcha(
         is_prod_body: false,
     });
     if let Some(a) = aigis {
-        spec = spec.with_header("x-rpc-aigis", a);
+        log::info!("[passport] loginByMobileCaptcha 携带人机验证结果重试");
+        spec = spec.with_aigis(a);
     }
     let resp = http::request::<LoginResult>(client, salts, devices, spec).await?;
     if resp.envelope.retcode != 0 {

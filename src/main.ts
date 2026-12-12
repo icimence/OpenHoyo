@@ -94,8 +94,9 @@ function avatarHtml(u: UserDto, mini = false): string {
   const cls = mini ? "mini-avatar" : "avatar";
   const initial = esc((u.nickname ?? u.mid).slice(0, 1).toUpperCase());
   if (u.avatar) {
-    // 米游社头像是透明底 PNG：加载成功后去掉占位底色与首字母（has-img）
-    return `<div class="${cls}"><span class="initial">${initial}</span><img src="${esc(img(u.avatar))}" loading="lazy" onload="this.parentElement.classList.add('has-img')" onerror="this.remove()"/></div>`;
+    // 米游社头像是透明底 PNG：加载成功后去掉占位底色与首字母（has-img）。
+    // 容器重渲染（登录成功后会连续刷新）会摘下尚未加载完的图片，此时 parentElement 为 null，必须可选链
+    return `<div class="${cls}"><span class="initial">${initial}</span><img src="${esc(img(u.avatar))}" loading="lazy" onload="this.parentElement?.classList.add('has-img')" onerror="this.remove()"/></div>`;
   }
   return `<div class="${cls}"><span class="initial">${initial}</span></div>`;
 }
@@ -317,7 +318,7 @@ function renderFooterUser(): void {
     const initial = esc((cur.nickname ?? cur.mid).slice(0, 1).toUpperCase());
     // 与原版 UserView 一致：侧边栏按钮展示米游社账号头像（PersonPicture），游戏内头像只在角色列表中展示
     avatarEl.innerHTML = cur.avatar
-      ? `<span class="initial">${initial}</span><img src="${esc(img(cur.avatar))}" loading="lazy" onload="this.parentElement.classList.add('has-img')" onerror="this.remove()"/>`
+      ? `<span class="initial">${initial}</span><img src="${esc(img(cur.avatar))}" loading="lazy" onload="this.parentElement?.classList.add('has-img')" onerror="this.remove()"/>`
       : `<span class="initial">${initial}</span>`;
   } else {
     nickEl.textContent = "尚未登录";
