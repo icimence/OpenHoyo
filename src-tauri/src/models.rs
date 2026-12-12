@@ -82,7 +82,8 @@ pub struct QrLogin {
 
 #[derive(Debug, Deserialize)]
 pub struct TokenWrapper {
-    #[serde(default)]
+    /// 1 = SToken，2 = LToken，4 = CookieToken
+    #[serde(default, deserialize_with = "de_i32_flexible")]
     pub token_type: i32,
     #[serde(default = "empty_str")]
     pub token: String,
@@ -94,6 +95,24 @@ pub struct UserInformation {
     pub aid: String,
     #[serde(default = "empty_str")]
     pub mid: String,
+    /// 部分登录渠道不返回 aid，改用 uid / account_id 表示米游社 UID
+    #[serde(default = "empty_str")]
+    uid: String,
+    #[serde(default = "empty_str")]
+    account_id: String,
+}
+
+impl UserInformation {
+    /// 米游社 UID（即 Cookie 的 stuid）：aid 优先，缺失时取 uid / account_id
+    pub fn account_id(&self) -> &str {
+        if !self.aid.is_empty() {
+            &self.aid
+        } else if !self.uid.is_empty() {
+            &self.uid
+        } else {
+            &self.account_id
+        }
+    }
 }
 
 #[derive(Debug, Deserialize)]
@@ -129,6 +148,17 @@ pub struct UidCookieToken {
 pub struct LTokenData {
     #[serde(default = "empty_str", rename = "ltoken")]
     pub ltoken: String,
+}
+
+/// ma-cn-session/app/exchange 的 data：token 为换到的票据
+/// （token_type 2 = LToken，4 = CookieToken，均为 v2 格式）
+#[derive(Debug, Deserialize)]
+pub struct TokenExchangeResult {
+    #[serde(default)]
+    pub token: Option<TokenWrapper>,
+    /// 票据有效期（秒）
+    #[serde(default, deserialize_with = "de_i64_flexible")]
+    pub expire_in_seconds: i64,
 }
 
 #[derive(Debug, Deserialize)]

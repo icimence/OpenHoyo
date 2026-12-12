@@ -197,7 +197,13 @@ pub async fn request<T: DeserializeOwned>(
     let response_format = spec.response_format;
     log::info!("[http] {} {}", method, url_path);
 
-    let req = build(client, salts, devices, spec);
+    let req = match build(client, salts, devices, spec) {
+        Ok(req) => req,
+        Err(e) => {
+            log::warn!("[http] {} {} → 请求组装失败: {e}", method, url_path);
+            return Err(ApiError::transport(e));
+        }
+    };
 
     let resp = match req.send().await {
         Ok(r) => r,
@@ -260,74 +266,91 @@ pub async fn request<T: DeserializeOwned>(
     Ok(HoyoResponse { envelope, aigis })
 }
 
-/// 组装请求（伪装头、Cookie、DS、风控会话），不含发送与解析
-fn build(
+/// 组装请求（伪装头、Cookie、DS、风控会话），不含发送与解析。
+///
+/// 请求头统一写进一个 HeaderMap，后写的值覆盖同名先写的值。reqwest 的 `header()` 是追加语义，
+/// 设备 ID、SDK 版本这类覆盖若直接追加会发出两个同名头，服务端可能读到被覆盖前的那个。
+pub(crate) fn build(
     client: &reqwest::Client,
     salts: &Salts,
     devices: &Devices,
     spec: RequestSpec,
-) -> reqwest::RequestBuilder {
+) -> Result<reqwest::RequestBuilder, String> {
     let body_str = spec
         .query_body
         .as_ref()
         .map(|v| serde_json::to_string(v).unwrap_or_default());
 
-    let mut req = client.request(spec.method, &spec.url).timeout(spec.timeout);
+    let ds_value = spec.ds.as_ref().map(|ds_spec| match ds_spec {
+        DsSpec::Gen1 { salt, include_chars } => ds::ds_gen1(salt, *include_chars),
+        DsSpec::Gen2 {
+            salt,
+            include_chars,
+            is_prod_body,
+        } => ds::ds_gen2(
+            salt,
+            *include_chars,
+            match body_str.as_deref() {
+                Some(b) => DsBody::Raw(b),
+                None => DsBody::None {
+                    is_prod: *is_prod_body,
+                },
+            },
+            ds::query_of(&spec.url),
+        ),
+    });
 
-    req = apply_profile(req, spec.profile, salts, devices);
+    let mut headers = profile_headers(spec.profile, salts, devices)?;
     // x-rpc-aigis 只发一个：有风控会话用会话值，否则为原版的空默认值。
-    // reqwest 的 header() 是追加语义，若先加空默认值再追加会话值，会发出两个同名头。
     if let Profile::XRpc2 = spec.profile {
-        req = req.header("x-rpc-aigis", spec.aigis.as_deref().unwrap_or(""));
+        headers.insert(
+            "x-rpc-aigis",
+            header_value("x-rpc-aigis", spec.aigis.as_deref().unwrap_or(""))?,
+        );
     }
-
     if let Some(id) = &spec.device_id_override {
-        req = req.header("x-rpc-device_id", id);
+        headers.insert("x-rpc-device_id", header_value("x-rpc-device_id", id)?);
     }
     if let Some(cookie) = &spec.cookie {
-        req = req.header(reqwest::header::COOKIE, cookie);
+        headers.insert(
+            reqwest::header::COOKIE,
+            header_value("Cookie", cookie)?,
+        );
     }
     if let Some(fp) = &spec.device_fp {
-        req = req.header("x-rpc-device_fp", fp);
+        headers.insert("x-rpc-device_fp", header_value("x-rpc-device_fp", fp)?);
     }
     if let Some(referer) = spec.referer {
-        req = req.header(reqwest::header::REFERER, referer);
+        headers.insert(
+            reqwest::header::REFERER,
+            header_value("Referer", referer)?,
+        );
     }
-    if let Some(ds_spec) = &spec.ds {
-        let ds_value = match ds_spec {
-            DsSpec::Gen1 {
-                salt,
-                include_chars,
-            } => ds::ds_gen1(salt, *include_chars),
-            DsSpec::Gen2 {
-                salt,
-                include_chars,
-                is_prod_body,
-            } => ds::ds_gen2(
-                salt,
-                *include_chars,
-                match body_str.as_deref() {
-                    Some(b) => DsBody::Raw(b),
-                    None => DsBody::None {
-                        is_prod: *is_prod_body,
-                    },
-                },
-                ds::query_of(&spec.url),
-            ),
-        };
-        req = req.header("DS", ds_value);
+    if let Some(ds) = ds_value {
+        headers.insert("DS", header_value("DS", &ds)?);
     }
-
     for (key, value) in &spec.extra_headers {
-        req = req.header(key.as_str(), value.as_str());
+        let name = reqwest::header::HeaderName::from_bytes(key.as_bytes())
+            .map_err(|e| format!("无效的请求头名「{key}」: {e}"))?;
+        headers.insert(name, header_value(key, value)?);
     }
 
+    let mut req = client
+        .request(spec.method, &spec.url)
+        .timeout(spec.timeout)
+        .headers(headers);
     if let Some(body) = &body_str {
         req = req
             .header(reqwest::header::CONTENT_TYPE, "application/json")
             .body(body.clone());
     }
-    req
+    Ok(req)
+}
+
+/// 请求头值非法时只报头名：值可能是 Cookie、凭证，不能进日志
+fn header_value(key: &str, value: &str) -> Result<reqwest::header::HeaderValue, String> {
+    reqwest::header::HeaderValue::from_str(value)
+        .map_err(|e| format!("请求头 {key} 的值无效: {e}"))
 }
 
 fn decode_response<T: DeserializeOwned>(
@@ -358,63 +381,64 @@ fn decode_response<T: DeserializeOwned>(
     }
 }
 
-fn apply_profile(
-    req: reqwest::RequestBuilder,
+fn profile_headers(
     profile: Profile,
     salts: &Salts,
     devices: &Devices,
-) -> reqwest::RequestBuilder {
-    let mut req = req.header(reqwest::header::ACCEPT, "application/json");
+) -> Result<reqwest::header::HeaderMap, String> {
+    use reqwest::header::{HeaderMap, HeaderValue};
+
+    let mut headers = HeaderMap::new();
+    macro_rules! set {
+        ($key:expr, $value:expr) => {
+            headers.insert($key, HeaderValue::from_str($value).map_err(|e| e.to_string())?);
+        };
+    }
+    set!(reqwest::header::ACCEPT, "application/json");
     match profile {
         Profile::Public => {
-            req = req
-                .header(reqwest::header::USER_AGENT, "OpenHoyo-Updater")
-                .header(reqwest::header::CACHE_CONTROL, "no-cache");
+            set!(reqwest::header::USER_AGENT, "OpenHoyo-Updater");
+            set!(reqwest::header::CACHE_CONTROL, "no-cache");
         }
         Profile::XRpc2 => {
-            req = req
-                .header(reqwest::header::USER_AGENT, salts.cn_user_agent())
-                .header("x-rpc-app_id", constants::APP_ID_BBS)
-                .header("x-rpc-app_version", &salts.cn_version)
-                .header("x-rpc-client_type", "2")
-                .header("x-rpc-device_id", &devices.id36)
-                .header("x-rpc-device_name", "")
-                .header("x-rpc-game_biz", "bbs_cn")
-                .header("x-rpc-sdk_version", "2.16.0");
+            set!(reqwest::header::USER_AGENT, &salts.cn_user_agent());
+            set!("x-rpc-app_id", constants::APP_ID_BBS);
+            set!("x-rpc-app_version", &salts.cn_version);
+            set!("x-rpc-client_type", "2");
+            set!("x-rpc-device_id", &devices.id36);
+            set!("x-rpc-device_name", "");
+            set!("x-rpc-game_biz", "bbs_cn");
+            set!("x-rpc-sdk_version", "2.16.0");
         }
         Profile::XRpc => {
-            req = req
-                .header(reqwest::header::USER_AGENT, salts.cn_user_agent())
-                .header("x-rpc-app_version", &salts.cn_version)
-                .header("x-rpc-client_type", "5")
-                .header("x-rpc-device_id", &devices.id36);
+            set!(reqwest::header::USER_AGENT, &salts.cn_user_agent());
+            set!("x-rpc-app_version", &salts.cn_version);
+            set!("x-rpc-client_type", "5");
+            set!("x-rpc-device_id", &devices.id36);
         }
         Profile::XRpc5 => {
-            req = req
-                .header(reqwest::header::USER_AGENT, constants::HOYOPLAY_USER_AGENT)
-                .header("x-rpc-app_id", constants::APP_ID_HYP_CN)
-                .header("x-rpc-client_type", "3");
+            set!(reqwest::header::USER_AGENT, constants::HOYOPLAY_USER_AGENT);
+            set!("x-rpc-app_id", constants::APP_ID_HYP_CN);
+            set!("x-rpc-client_type", "3");
         }
         Profile::XRpc3 => {
-            req = req
-                .header(reqwest::header::USER_AGENT, salts.os_user_agent())
-                .header("x-rpc-app_version", &salts.os_version)
-                .header("x-rpc-client_type", "5")
-                .header("x-rpc-language", "zh-cn")
-                .header("x-rpc-device_id", &devices.id36);
+            set!(reqwest::header::USER_AGENT, &salts.os_user_agent());
+            set!("x-rpc-app_version", &salts.os_version);
+            set!("x-rpc-client_type", "5");
+            set!("x-rpc-language", "zh-cn");
+            set!("x-rpc-device_id", &devices.id36);
         }
         Profile::XRpc6 => {
-            req = req
-                .header(reqwest::header::USER_AGENT, constants::HOYOPLAY_USER_AGENT)
-                .header("x-rpc-app_id", constants::APP_ID_HYP_OS)
-                .header("x-rpc-client_type", "3")
-                .header("x-rpc-device_id", &devices.id53);
+            set!(reqwest::header::USER_AGENT, constants::HOYOPLAY_USER_AGENT);
+            set!("x-rpc-app_id", constants::APP_ID_HYP_OS);
+            set!("x-rpc-client_type", "3");
+            set!("x-rpc-device_id", &devices.id53);
         }
         Profile::Bbs => {
-            req = req.header(reqwest::header::USER_AGENT, salts.cn_user_agent());
+            set!(reqwest::header::USER_AGENT, &salts.cn_user_agent());
         }
     }
-    req
+    Ok(headers)
 }
 
 #[cfg(test)]
@@ -462,7 +486,10 @@ mod tests {
         let salts = Salts::default();
         let devices = Devices::new();
         let aigis = |spec: RequestSpec| {
-            let request = build(&client, &salts, &devices, spec).build().unwrap();
+            let request = build(&client, &salts, &devices, spec)
+                .unwrap()
+                .build()
+                .unwrap();
             request
                 .headers()
                 .get_all("x-rpc-aigis")
@@ -481,5 +508,53 @@ mod tests {
         );
         // 其它档位不带该头
         assert!(aigis(RequestSpec::post(url, Profile::XRpc5, serde_json::json!({}))).is_empty());
+    }
+
+    /// 覆盖档位默认值时不能出现两个同名头：换票请求把 sdk_version 覆盖成 passport SDK 的值，
+    /// 追加语义会让服务端可能读到被覆盖前的那个
+    #[test]
+    fn overrides_replace_profile_headers() {
+        let client = reqwest::Client::new();
+        let salts = Salts::default();
+        let devices = Devices::new();
+        let assemble = |spec: RequestSpec| {
+            build(&client, &salts, &devices, spec)
+                .unwrap()
+                .build()
+                .unwrap()
+        };
+        let values = |request: &reqwest::Request, name: &str| {
+            request
+                .headers()
+                .get_all(name)
+                .iter()
+                .map(|v| v.to_str().unwrap().to_string())
+                .collect::<Vec<String>>()
+        };
+        let url = "https://example.invalid/";
+        let request = assemble(
+            RequestSpec::post(url, Profile::XRpc2, serde_json::json!({}))
+                .with_header("x-rpc-sdk_version", "2.44.0")
+                .with_device_id("other-device".into()),
+        );
+        assert_eq!(values(&request, "x-rpc-sdk_version"), ["2.44.0"]);
+        assert_eq!(values(&request, "x-rpc-device_id"), ["other-device"]);
+        assert_eq!(values(&request, "x-rpc-client_type"), ["2"]);
+        let request = assemble(RequestSpec::post(url, Profile::XRpc2, serde_json::json!({})));
+        assert_eq!(values(&request, "x-rpc-device_id"), [devices.id36.clone()]);
+        assert_eq!(values(&request, "x-rpc-sdk_version"), ["2.16.0"]);
+    }
+
+    /// 请求头值非法时拒绝组装，错误信息只含头名，不含值（值可能是凭证）
+    #[test]
+    fn invalid_header_value_is_rejected_without_echoing_it() {
+        let client = reqwest::Client::new();
+        let salts = Salts::default();
+        let devices = Devices::new();
+        let spec = RequestSpec::get("https://example.invalid/", Profile::Bbs)
+            .with_cookie_raw("stoken=secret-value\n".to_string());
+        let err = build(&client, &salts, &devices, spec).unwrap_err();
+        assert!(err.contains("Cookie"), "{err}");
+        assert!(!err.contains("secret-value"), "{err}");
     }
 }

@@ -3,7 +3,8 @@
 use crate::constants::{self, Salts};
 use crate::http::{self, Devices, DsSpec, Profile, RequestSpec};
 use crate::models::{
-    LTokenData, LoginResult, MobileCaptchaData, QrLogin, QrLoginResult, UidCookieToken,
+    LTokenData, LoginResult, MobileCaptchaData, QrLogin, QrLoginResult, TokenExchangeResult,
+    UidCookieToken,
 };
 use crate::response::{unwrap_envelope, ApiError, ApiResult};
 use crate::store::UserRecord;
@@ -194,85 +195,245 @@ fn parse_aigis_risk(raw: Option<&str>) -> Option<CaptchaRisk> {
     })
 }
 
-/// 用 SToken 换取 cookie_token（对应 GetCookieAccountInfoBySTokenAsync；
-/// 国服 GET + DS 签名，国际服 POST {stoken, uid}）
+/// 换票目标类型（ma-cn-session/app/exchange 的 dst_token_type）
+const DST_LTOKEN: i32 = 2;
+const DST_COOKIE_TOKEN: i32 = 4;
+
+/// 国服：用 SToken 向 ma-cn-session/app/exchange 换取 LToken / CookieToken（换到的都是 v2 票据）。
+///
+/// 请求不带 Cookie，SToken 放在请求体里；DS 为 Gen2 + PROD salt（数值 r），与官方 passport SDK 一致。
+fn exchange_spec(user: &UserRecord, dst_token_type: i32) -> ApiResult<RequestSpec> {
+    let stoken = user
+        .stoken
+        .get(crate::cookie::STOKEN)
+        .filter(|t| !t.is_empty())
+        .ok_or_else(|| ApiError::retcode(-3, "缺少 stoken"))?;
+    // v2 SToken 必须与 mid 一起使用：取 SToken Cookie 里的 mid，缺失时退回账号记录上的 mid
+    let mid = match user.stoken.get(crate::cookie::MID).filter(|m| !m.is_empty()) {
+        Some(mid) => mid,
+        None if !user.mid.is_empty() => &user.mid,
+        None => {
+            return Err(ApiError::retcode(
+                -3,
+                "缺少 mid：v2 SToken 必须与 mid 一起使用，请重新登录",
+            ))
+        }
+    };
+
+    let data = json!({
+        "dst_token_type": dst_token_type,
+        "mid": mid,
+        "src_token": { "token_type": 1, "token": stoken },
+    });
+    let mut spec = RequestSpec::post(constants::URL_EXCHANGE_TOKEN, Profile::XRpc2, data)
+        .with_ds(DsSpec::Gen2 {
+            salt: constants::SALT_CN_PROD.to_string(),
+            include_chars: false,
+            is_prod_body: false,
+        })
+        .with_header("x-rpc-sdk_version", constants::CN_PASSPORT_SDK_VERSION)
+        .with_header("x-rpc-account_version", constants::CN_PASSPORT_SDK_VERSION);
+    if let Some(fp) = user.fingerprint.as_deref().filter(|f| !f.is_empty()) {
+        spec = spec.with_device_fp(fp);
+    }
+    Ok(spec)
+}
+
+/// 发起一次换票并取出票据
+async fn exchange_token(
+    client: &reqwest::Client,
+    salts: &Salts,
+    devices: &Devices,
+    user: &UserRecord,
+    dst_token_type: i32,
+) -> ApiResult<String> {
+    let name = if dst_token_type == DST_LTOKEN {
+        "LToken"
+    } else {
+        "CookieToken"
+    };
+    let spec = exchange_spec(user, dst_token_type)?;
+    let resp = http::request::<TokenExchangeResult>(client, salts, devices, spec).await?;
+    let data = unwrap_envelope(resp.envelope, "exchange")?;
+    let token = data
+        .token
+        .filter(|t| !t.token.is_empty())
+        .ok_or_else(|| ApiError::empty_data("exchange.token"))?;
+    log::info!(
+        "[passport] 换票成功：{name}（{}，有效期 {} 秒）",
+        if token.token.starts_with("v2_") { "v2" } else { "v1" },
+        data.expire_in_seconds
+    );
+    Ok(token.token)
+}
+
+/// 用 SToken 换取 cookie_token（对应 GetCookieAccountInfoBySTokenAsync）。
+/// 国服走 exchange（旧的 getCookieAccountInfoBySToken 已停用，返回 -464）；
+/// 国际服仍为 POST {stoken, uid}。
 pub async fn get_cookie_token_by_stoken(
     client: &reqwest::Client,
     salts: &Salts,
     devices: &Devices,
     user: &UserRecord,
 ) -> ApiResult<UidCookieToken> {
-    let resp = if user.is_oversea {
-        let stoken = user
-            .stoken
-            .get(crate::cookie::STOKEN)
-            .ok_or_else(|| ApiError::retcode(-3, "缺少 stoken"))?;
-        let data = json!({ "stoken": stoken, "uid": user.aid });
-        let spec = RequestSpec::post(
-            constants::url_get_cookie_token_by_stoken(true),
-            Profile::XRpc3,
-            data,
-        )
-        .with_cookie(user.stoken());
-        http::request::<UidCookieToken>(client, salts, devices, spec).await?
-    } else {
-        let mut spec = RequestSpec::get(
-            constants::url_get_cookie_token_by_stoken(false),
-            Profile::XRpc2,
-        )
-        .with_cookie(user.stoken())
-        .with_ds(DsSpec::Gen2 {
-            salt: constants::SALT_CN_PROD.to_string(),
-            include_chars: true,
-            is_prod_body: true,
+    if !user.is_oversea {
+        let cookie_token = exchange_token(client, salts, devices, user, DST_COOKIE_TOKEN).await?;
+        return Ok(UidCookieToken {
+            uid: user.aid.clone(),
+            cookie_token,
         });
-        if let Some(fp) = user.fingerprint.as_deref().filter(|f| !f.is_empty()) {
-            spec = spec.with_device_fp(fp);
-        }
-        http::request::<UidCookieToken>(client, salts, devices, spec).await?
-    };
+    }
+    let stoken = user
+        .stoken
+        .get(crate::cookie::STOKEN)
+        .ok_or_else(|| ApiError::retcode(-3, "缺少 stoken"))?;
+    let data = json!({ "stoken": stoken, "uid": user.aid });
+    let spec = RequestSpec::post(
+        constants::URL_OS_COOKIE_TOKEN_BY_STOKEN,
+        Profile::XRpc3,
+        data,
+    )
+    .with_cookie(user.stoken());
+    let resp = http::request::<UidCookieToken>(client, salts, devices, spec).await?;
     unwrap_envelope(resp.envelope, "getCookieAccountInfoBySToken")
 }
 
-/// 用 SToken 换取 ltoken（对应 GetLTokenBySTokenAsync）
+/// 用 SToken 换取 ltoken（对应 GetLTokenBySTokenAsync）。
+/// 国服走 exchange（旧的 getLTokenBySToken 已停用，返回 1002）；国际服仍为 POST {stoken, uid}。
 pub async fn get_ltoken_by_stoken(
     client: &reqwest::Client,
     salts: &Salts,
     devices: &Devices,
     user: &UserRecord,
 ) -> ApiResult<LTokenData> {
-    let resp = if user.is_oversea {
-        let stoken = user
-            .stoken
-            .get(crate::cookie::STOKEN)
-            .ok_or_else(|| ApiError::retcode(-3, "缺少 stoken"))?;
-        let data = json!({ "stoken": stoken, "uid": user.aid });
-        let spec = RequestSpec::post(
-            constants::url_get_ltoken_by_stoken(true),
-            Profile::XRpc3,
-            data,
-        )
-        .with_cookie(user.stoken());
-        http::request::<LTokenData>(client, salts, devices, spec).await?
-    } else {
-        let mut spec = RequestSpec::get(constants::url_get_ltoken_by_stoken(false), Profile::XRpc2)
-            .with_cookie(user.stoken())
-            .with_ds(DsSpec::Gen2 {
-                salt: constants::SALT_CN_PROD.to_string(),
-                include_chars: true,
-                is_prod_body: true,
-            });
-        if let Some(fp) = user.fingerprint.as_deref().filter(|f| !f.is_empty()) {
-            spec = spec.with_device_fp(fp);
-        }
-        http::request::<LTokenData>(client, salts, devices, spec).await?
-    };
+    if !user.is_oversea {
+        let ltoken = exchange_token(client, salts, devices, user, DST_LTOKEN).await?;
+        return Ok(LTokenData { ltoken });
+    }
+    let stoken = user
+        .stoken
+        .get(crate::cookie::STOKEN)
+        .ok_or_else(|| ApiError::retcode(-3, "缺少 stoken"))?;
+    let data = json!({ "stoken": stoken, "uid": user.aid });
+    let spec = RequestSpec::post(
+        constants::URL_OS_LTOKEN_BY_STOKEN,
+        Profile::XRpc3,
+        data,
+    )
+    .with_cookie(user.stoken());
+    let resp = http::request::<LTokenData>(client, salts, devices, spec).await?;
     unwrap_envelope(resp.envelope, "getLTokenBySToken")
 }
 
 #[cfg(test)]
 mod tests {
-    use super::parse_aigis_risk;
+    use super::{exchange_spec, parse_aigis_risk, DST_COOKIE_TOKEN, DST_LTOKEN};
+    use crate::constants::{Salts, SALT_CN_PROD};
+    use crate::http::{self, Devices};
+    use crate::models::TokenExchangeResult;
+    use crate::store::UserRecord;
+    use serde_json::json;
+
+    fn test_user(mid: &str) -> UserRecord {
+        let mut stoken = crate::cookie::Cookie::new();
+        stoken.insert(crate::cookie::STUID, "100");
+        if !mid.is_empty() {
+            stoken.insert(crate::cookie::MID, mid);
+        }
+        stoken.insert(crate::cookie::STOKEN, "v2_test_token");
+        UserRecord {
+            id: 1,
+            aid: "100".into(),
+            mid: mid.into(),
+            is_oversea: false,
+            stoken,
+            ltoken: None,
+            cookie_token: None,
+            fingerprint: None,
+            cookie_token_updated_at: 0,
+            fingerprint_updated_at: 0,
+            nickname: None,
+            uid: None,
+            avatar: None,
+            game_roles: vec![],
+        }
+    }
+
+    /// 换票请求：SToken 只放请求体（不带 Cookie），字段与官方 passport SDK 一致；
+    /// DS 签的就是实际发出的请求体；SDK 版本头只出现一次且为覆盖后的值
+    #[test]
+    fn exchange_request_carries_the_stoken_in_the_signed_body() {
+        let spec = exchange_spec(&test_user("mid_x"), DST_COOKIE_TOKEN).unwrap();
+        let body = spec.query_body.clone().unwrap();
+        assert_eq!(body["dst_token_type"], DST_COOKIE_TOKEN);
+        assert_eq!(body["mid"], "mid_x");
+        assert_eq!(body["src_token"], json!({ "token_type": 1, "token": "v2_test_token" }));
+        assert!(spec.cookie.is_none(), "换票不带 Cookie");
+
+        let request = http::build(
+            &reqwest::Client::new(),
+            &Salts::default(),
+            &Devices::new(),
+            spec,
+        )
+        .unwrap()
+        .build()
+        .unwrap();
+        let headers = request.headers();
+        assert_eq!(headers.get_all("x-rpc-sdk_version").iter().count(), 1);
+        assert_eq!(headers.get("x-rpc-sdk_version").unwrap(), "2.44.0");
+        assert_eq!(headers.get("x-rpc-account_version").unwrap(), "2.44.0");
+        assert!(headers.get(reqwest::header::COOKIE).is_none());
+
+        let sent = request.body().and_then(|b| b.as_bytes()).unwrap();
+        let (t, r, sign) = {
+            let parts: Vec<&str> = headers
+                .get("DS")
+                .and_then(|v| v.to_str().ok())
+                .unwrap()
+                .split(',')
+                .collect();
+            (parts[0], parts[1], parts[2])
+        };
+        let expected = crate::ds::md5_hex(&format!(
+            "salt={SALT_CN_PROD}&t={t}&r={r}&b={}&q=",
+            String::from_utf8(sent.to_vec()).unwrap()
+        ));
+        assert_eq!(sign, expected);
+    }
+
+    /// 目标类型：2 = LToken，4 = CookieToken
+    #[test]
+    fn exchange_targets_ltoken_and_cookie_token() {
+        assert_eq!(
+            exchange_spec(&test_user("mid_x"), DST_LTOKEN).unwrap().query_body.unwrap()["dst_token_type"],
+            2
+        );
+        assert_eq!(DST_COOKIE_TOKEN, 4);
+    }
+
+    /// v2 SToken 必须带 mid：缺 mid 的记录直接报错，不发出必然失败的请求
+    #[test]
+    fn exchange_requires_mid() {
+        let err = exchange_spec(&test_user(""), DST_LTOKEN)
+            .err()
+            .expect("缺 mid 应直接报错");
+        assert_eq!(err.code, -3);
+        assert!(err.message.contains("mid"), "{}", err.message);
+    }
+
+    /// 换票响应：票据在 data.token 里，有效期可能以字符串返回
+    #[test]
+    fn parses_exchange_result() {
+        let data: TokenExchangeResult = serde_json::from_value(json!({
+            "token": { "token_type": 4, "token": "v2_abc" },
+            "user_info": { "aid": "100", "mid": "mid_x" },
+            "expire_in_seconds": "2592000"
+        }))
+        .unwrap();
+        assert_eq!(data.token.unwrap().token, "v2_abc");
+        assert_eq!(data.expire_in_seconds, 2592000);
+    }
 
     /// 风控响应头样例（格式对应原版 AigisSession/GeetestVerification，data 为字符串化 JSON）
     #[test]

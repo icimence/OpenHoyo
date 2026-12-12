@@ -116,21 +116,21 @@ pub fn url_login_by_mobile_captcha() -> String {
     "https://passport-api.mihoyo.com/account/ma-cn-passport/app/loginByMobileCaptcha".into()
 }
 
-pub fn url_get_cookie_token_by_stoken(is_oversea: bool) -> String {
-    if is_oversea {
-        "https://api-account-os.hoyoverse.com/account/auth/api/getCookieAccountInfoBySToken".into()
-    } else {
-        "https://passport-api.mihoyo.com/account/auth/api/getCookieAccountInfoBySToken".into()
-    }
-}
+/// 换票（国服）：用 SToken 换取 LToken / CookieToken，签发 v2 票据。
+///
+/// 旧的 `auth/api/getLTokenBySToken`、`auth/api/getCookieAccountInfoBySToken` 自 2026-11-20 起停用，
+/// 真实 SToken 只会得到 1002 / -464（登录失败、每天续期失败即由此而来）。
+pub const URL_EXCHANGE_TOKEN: &str =
+    "https://passport-api.mihoyo.com/account/ma-cn-session/app/exchange";
 
-pub fn url_get_ltoken_by_stoken(is_oversea: bool) -> String {
-    if is_oversea {
-        "https://api-account-os.hoyoverse.com/account/auth/api/getLTokenBySToken".into()
-    } else {
-        "https://passport-api.mihoyo.com/account/auth/api/getLTokenBySToken".into()
-    }
-}
+/// 国服 passport SDK 版本（换票请求的 x-rpc-sdk_version / x-rpc-account_version，与官方 App 一致）
+pub const CN_PASSPORT_SDK_VERSION: &str = "2.44.0";
+
+// 国际服仍走旧的按 SToken 换票接口
+pub const URL_OS_COOKIE_TOKEN_BY_STOKEN: &str =
+    "https://api-account-os.hoyoverse.com/account/auth/api/getCookieAccountInfoBySToken";
+pub const URL_OS_LTOKEN_BY_STOKEN: &str =
+    "https://api-account-os.hoyoverse.com/account/auth/api/getLTokenBySToken";
 
 pub fn url_user_full_info(aid: &str, is_oversea: bool) -> String {
     if is_oversea {

@@ -69,9 +69,14 @@ pub type ApiResult<T> = Result<T, ApiError>;
 /// 校验信封并取出 data
 pub fn unwrap_envelope<T>(env: Envelope<T>, context: &str) -> ApiResult<T> {
     if env.retcode != 0 {
-        // 常见登录失效码附加上下文提示（对应原版 KnownReturnCode 处理）
+        // 常见登录失效码附加上下文提示（对应原版 KnownReturnCode 处理）：
+        // 国际服只回 "Please login"，国服文案本身已说明，不重复；重新登录会按 mid 覆盖原账号，无需先删除
         let hint = match env.retcode {
-            -100 | 10001 => "（登录态失效，请删除用户后重新登录）",
+            -100 | 10001
+                if !env.message.contains("失效") && !env.message.contains("重新登录") =>
+            {
+                "（登录状态已失效，请重新登录）"
+            }
             _ => "",
         };
         return Err(ApiError::retcode(

@@ -1,5 +1,7 @@
 /** 极简对话框 + Toast，替代 WinUI 的 ContentDialog 交互 */
 
+import { errText } from "./api";
+
 export type DialogResult = "ok" | "cancel";
 
 const layer = (): HTMLElement => document.getElementById("dialog-layer")!;
@@ -117,7 +119,12 @@ export async function runWithOkGuard(task: () => Promise<void>): Promise<void> {
   try {
     await task();
   } catch (e) {
-    toast(String(e instanceof Error ? e.message : e), "error");
+    // 后端错误是 { code, message } 对象：直接 String() 只会显示 [object Object]
+    const text = errText(e);
+    console.warn(`[dialog] 操作失败: ${text}`);
+    // 错误留在对话框里（toast 几秒后会消失），并清掉“正在登录…”之类的进行中提示
+    setStatus(text);
+    toast(text, "error");
     setOkEnabled(true);
   }
 }

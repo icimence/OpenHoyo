@@ -80,7 +80,7 @@ pub async fn qr_login_poll(
             .user_info
             .ok_or_else(|| ApiError::empty_data("user_info"))?;
 
-        let cookie = cookie::build_stoken_cookie(&user_info.aid, &user_info.mid, &stoken);
+        let cookie = cookie::build_stoken_cookie(user_info.account_id(), &user_info.mid, &stoken);
         let user = service::login_with_stoken(&state, &handle, cookie, false).await?;
         return Ok(QrPollDto {
             status: "Confirmed".into(),
@@ -192,7 +192,7 @@ pub async fn mobile_captcha_login(
         .user_info
         .ok_or_else(|| ApiError::empty_data("user_info"))?;
 
-    let cookie = cookie::build_stoken_cookie(&user_info.aid, &user_info.mid, &token.token);
+    let cookie = cookie::build_stoken_cookie(user_info.account_id(), &user_info.mid, &token.token);
     let user = service::login_with_stoken(&state, &handle, cookie, false).await?;
     Ok(CaptchaLoginDto::Ok { user })
 }
@@ -232,13 +232,14 @@ pub async fn remove_user(state: State<'_, AppState>, handle: AppHandle, id: i64)
     Ok(())
 }
 
-/// 手动刷新某个用户的 cookie_token（对应原版 RefreshCookieTokenCommand）
+/// 手动续期会话凭证（LToken + CookieToken 成对重换，对应原版 RefreshCookieTokenCommand）
 #[tauri::command]
 pub async fn refresh_cookie_token(
     state: State<'_, AppState>,
     handle: AppHandle,
     id: i64,
 ) -> ApiResult<UserDto> {
+    log::info!("[user] 手动续期会话凭证 id={id}");
     let mut rec = {
         let db = state.db.lock().unwrap();
         let records =
@@ -249,16 +250,9 @@ pub async fn refresh_cookie_token(
             .ok_or_else(|| ApiError::retcode(-5, "用户不存在"))?
     };
 
-    let salts = salts(&state).await;
-    let data =
-        passport::get_cookie_token_by_stoken(&state.http, &salts, &state.devices, &rec).await?;
-    rec.cookie_token = Some(cookie::build_cookie_token_cookie(
-        &rec.aid,
-        &data.cookie_token,
-    ));
-    rec.cookie_token_updated_at = service::now_ms();
-
+    service::refresh_session_tokens(&state, &mut rec, true).await?;
     service::save(&state, &mut rec)?;
+    log::info!("[user] 会话凭证续期成功 id={id}");
     let _ = handle.emit("users://changed", ());
     Ok(UserDto::from(&rec))
 }
@@ -272,14 +266,15 @@ pub async fn refresh_role_avatar(
     game_uid: String,
 ) -> ApiResult<UserDto> {
     log::info!("[user] 刷新游戏内头像");
-    let (mut rec, _) = prepare_record_user(&state, user_id, &game_uid).await?;
-    match service::refresh_role_avatar(&state, &mut rec, &game_uid).await {
+    let mut user = prepare_record_user(&state, user_id, &game_uid, "user").await?;
+    let rec = &mut user.rec;
+    match service::refresh_role_avatar(&state, rec, &game_uid).await {
         Ok(changed) => {
             if changed {
-                service::save(&state, &mut rec)?;
+                service::save(&state, rec)?;
             }
             log::info!("[user] 游戏内头像刷新完成（changed={changed}）");
-            Ok(UserDto::from(&rec))
+            Ok(UserDto::from(&*rec))
         }
         Err(e) => {
             log::warn!("[user] 游戏内头像刷新失败: retcode={} {}", e.code, e.message);
@@ -422,7 +417,7 @@ pub async fn gacha_refresh_by_manual(
 // 实时便签
 // ---------------------------------------------------------------------------
 
-fn find_user(state: &State<'_, AppState>, user_id: i64) -> ApiResult<UserRecord> {
+fn find_user(state: &AppState, user_id: i64) -> ApiResult<UserRecord> {
     let db = state.db.lock().unwrap();
     let records =
         store::list(&db).map_err(|e| ApiError::retcode(-4, format!("数据库错误: {e}")))?;
@@ -430,6 +425,43 @@ fn find_user(state: &State<'_, AppState>, user_id: i64) -> ApiResult<UserRecord>
         .into_iter()
         .find(|r| r.id == user_id)
         .ok_or_else(|| ApiError::retcode(-5, "用户不存在"))
+}
+
+/// 页面请求前的凭证懒刷新（对应原版各页面进入时的 ResumeUser）。
+///
+/// 绝不广播 users://changed —— 那会触发前端整页重载→再次请求→事件回环。
+/// 返回凭证是否可信（无需刷新或刷新成功）：刷新失败时本地可能仍有有效凭证，调用方继续请求，
+/// 但接口再报登录失效也不为其重换。
+async fn refresh_credentials(state: &AppState, rec: &mut UserRecord, tag: &'static str) -> bool {
+    let updated_at = rec.cookie_token_updated_at;
+    match service::initialize_user(state, rec, false).await {
+        Ok(()) => {
+            let _ = service::save(state, rec);
+            true
+        }
+        Err(e) => {
+            // 凭证刷新失败不必然致命；但凭证若已换新（只是后面的资料/角色步骤失败），
+            // 先落库，避免下次请求重复兑换
+            if rec.cookie_token_updated_at != updated_at {
+                let _ = service::save(state, rec);
+            }
+            log::warn!("[{tag}] 凭证刷新失败: {e}");
+            false
+        }
+    }
+}
+
+/// 拉取实时便签（持有一份用户记录，便于凭证重换后原样重发）
+async fn fetch_daily_note(
+    rec: UserRecord,
+    http: &reqwest::Client,
+    salts: &crate::constants::Salts,
+    devices: &crate::http::Devices,
+    uid: &str,
+    region: &str,
+    challenge: Option<&str>,
+) -> ApiResult<crate::daily_note::DailyNoteData> {
+    crate::daily_note::fetch(http, salts, devices, &rec, uid, region, challenge).await
 }
 
 /// 拉取实时便签（对应原版 DailyNoteService.RefreshDailyNoteAsync：先懒刷新凭证再请求）
@@ -453,24 +485,26 @@ pub async fn daily_note(
         .cloned()
         .ok_or_else(|| ApiError::retcode(-6, "用户没有该游戏角色"))?;
 
-    // 懒刷新 cookie_token/ltoken（超过 1 天自动用 SToken 重换）。
-    // 注意：这里绝不广播 users://changed —— 那会触发前端整页重载→再次请求→事件回环
-    if let Err(e) = service::initialize_user(&state, &mut rec, false).await {
-        // 凭证刷新失败不必然致命（本地可能仍有有效缓存凭证），记录后继续尝试
-        log::warn!("[dailynote] 凭证刷新失败: {e}");
-    } else {
-        let _ = service::save(&state, &mut rec);
-    }
+    // 懒刷新会话凭证（超过 1 天自动用 SToken 重换）
+    let credentials_ok = refresh_credentials(&state, &mut rec, "dailynote").await;
 
     let salts = salts(&state).await;
-    let result = crate::daily_note::fetch(
-        &state.http,
-        &salts,
-        &state.devices,
-        &rec,
-        &role.game_uid,
-        &role.region,
-        challenge.as_deref(),
+    let result = service::request_with_renew(
+        &state,
+        &mut rec,
+        credentials_ok,
+        "[dailynote]",
+        |rec| {
+            fetch_daily_note(
+                rec,
+                &state.http,
+                &salts,
+                &state.devices,
+                &role.game_uid,
+                &role.region,
+                challenge.as_deref(),
+            )
+        },
     )
     .await;
     match &result {
@@ -531,11 +565,19 @@ pub async fn card_verify_verification(
 // 官方 API 只返回近期期数；刷新后按期落库，历史由本地保存
 // ---------------------------------------------------------------------------
 
+/// 周期/角色记录请求的用户上下文：用户记录、游戏角色，以及请求前的凭证懒刷新是否可信
+struct RecordUser {
+    rec: UserRecord,
+    role: crate::models::GameRole,
+    credentials_ok: bool,
+}
+
 async fn prepare_record_user(
-    state: &State<'_, AppState>,
+    state: &AppState,
     user_id: i64,
     game_uid: &str,
-) -> ApiResult<(UserRecord, crate::models::GameRole)> {
+    tag: &'static str,
+) -> ApiResult<RecordUser> {
     let mut rec = find_user(state, user_id)?;
     let role = rec
         .game_roles
@@ -543,12 +585,12 @@ async fn prepare_record_user(
         .find(|r| r.game_uid == game_uid)
         .cloned()
         .ok_or_else(|| ApiError::retcode(-6, "用户没有该游戏角色"))?;
-    if let Err(e) = service::initialize_user(state, &mut rec, false).await {
-        log::warn!("[game_record] 凭证刷新失败: {e}");
-    } else {
-        let _ = service::save(state, &mut rec);
-    }
-    Ok((rec, role))
+    let credentials_ok = refresh_credentials(state, &mut rec, tag).await;
+    Ok(RecordUser {
+        rec,
+        role,
+        credentials_ok,
+    })
 }
 
 /// 本地历史（秒回，不触网）：kind = abyss | theater | hard
@@ -565,6 +607,65 @@ pub async fn chronicle_list(
         .map_err(|e| ApiError::retcode(-4, format!("数据库错误: {e}")))
 }
 
+/// 拉取一类周期记录的官方数据（深境螺旋为本期与上期各一次）。
+/// 持有一份用户记录：凭证重换后用新记录原样重发。
+async fn fetch_periods(
+    rec: UserRecord,
+    http: &reqwest::Client,
+    salts: &crate::constants::Salts,
+    devices: &crate::http::Devices,
+    uid: &str,
+    region: &str,
+    kind: &str,
+    challenge: Option<&str>,
+) -> ApiResult<Vec<serde_json::Value>> {
+    let rec = &rec;
+    match kind {
+        // 深境螺旋：本期(schedule 1)与上期(2)各拉一次
+        "abyss" => {
+            let mut out = Vec::new();
+            for schedule_type in [1u8, 2u8] {
+                let data = crate::game_record::fetch_spiral_abyss(
+                    http,
+                    salts,
+                    devices,
+                    rec,
+                    uid,
+                    region,
+                    schedule_type,
+                    challenge,
+                )
+                .await?;
+                out.push(serde_json::to_value(&data).unwrap_or(serde_json::Value::Null));
+            }
+            Ok(out.into_iter().filter(|v| !v.is_null()).collect())
+        }
+        "theater" => {
+            let data = crate::game_record::fetch_role_combat(
+                http, salts, devices, rec, uid, region, challenge,
+            )
+            .await?;
+            Ok(serde_json::to_value(&data)
+                .ok()
+                .and_then(|v| v.get("data").cloned())
+                .and_then(|d| d.as_array().cloned())
+                .unwrap_or_default())
+        }
+        "hard" => {
+            let data = crate::game_record::fetch_hard_challenge(
+                http, salts, devices, rec, uid, region, challenge,
+            )
+            .await?;
+            Ok(serde_json::to_value(&data)
+                .ok()
+                .and_then(|v| v.get("data").cloned())
+                .and_then(|d| d.as_array().cloned())
+                .unwrap_or_default())
+        }
+        _ => Err(ApiError::retcode(-7, "未知的记录类型")),
+    }
+}
+
 /// 拉取官方数据并合并入库，返回合并后的全部历史期
 #[tauri::command]
 pub async fn chronicle_refresh(
@@ -575,68 +676,31 @@ pub async fn chronicle_refresh(
     kind: String,
     challenge: Option<String>,
 ) -> ApiResult<Vec<serde_json::Value>> {
-    let (rec, role) = prepare_record_user(&state, user_id, &game_uid).await?;
+    let mut user = prepare_record_user(&state, user_id, &game_uid, "chronicle").await?;
     let salts = salts(&state).await;
-    let uid = role.game_uid.clone();
-    let region = role.region.clone();
+    let uid = user.role.game_uid.clone();
+    let region = user.role.region.clone();
     log::info!("[chronicle] 刷新周期记录（kind={kind}，uid={uid}）");
 
-    let fetched: Vec<serde_json::Value> = match kind.as_str() {
-        // 深境螺旋：本期(schedule 1)与上期(2)各拉一次
-        "abyss" => {
-            let mut out = Vec::new();
-            for schedule_type in [1u8, 2u8] {
-                let data = crate::game_record::fetch_spiral_abyss(
-                    &state.http,
-                    &salts,
-                    &state.devices,
-                    &rec,
-                    &uid,
-                    &region,
-                    schedule_type,
-                    challenge.as_deref(),
-                )
-                .await?;
-                out.push(serde_json::to_value(&data).unwrap_or(serde_json::Value::Null));
-            }
-            out.into_iter().filter(|v| !v.is_null()).collect()
-        }
-        "theater" => {
-            let data = crate::game_record::fetch_role_combat(
+    let fetched = service::request_with_renew(
+        &state,
+        &mut user.rec,
+        user.credentials_ok,
+        "[chronicle]",
+        |rec| {
+            fetch_periods(
+                rec,
                 &state.http,
                 &salts,
                 &state.devices,
-                &rec,
                 &uid,
                 &region,
+                &kind,
                 challenge.as_deref(),
             )
-            .await?;
-            serde_json::to_value(&data)
-                .ok()
-                .and_then(|v| v.get("data").cloned())
-                .and_then(|d| d.as_array().cloned())
-                .unwrap_or_default()
-        }
-        "hard" => {
-            let data = crate::game_record::fetch_hard_challenge(
-                &state.http,
-                &salts,
-                &state.devices,
-                &rec,
-                &uid,
-                &region,
-                challenge.as_deref(),
-            )
-            .await?;
-            serde_json::to_value(&data)
-                .ok()
-                .and_then(|v| v.get("data").cloned())
-                .and_then(|d| d.as_array().cloned())
-                .unwrap_or_default()
-        }
-        _ => return Err(ApiError::retcode(-7, "未知的记录类型")),
-    };
+        },
+    )
+    .await?;
 
     // 按期号 upsert 入库
     {
@@ -684,42 +748,25 @@ pub struct AvatarPropertyDto {
     pub detail: serde_json::Value,
 }
 
-/// 一次拉齐我的角色数据（index + list + detail 三接口）
-#[tauri::command]
-pub async fn avatar_property_refresh(
-    app: AppHandle,
-    state: State<'_, AppState>,
-    user_id: i64,
-    game_uid: String,
-    challenge: Option<String>,
+/// 一次拉齐我的角色数据：index + list + detail 三接口。
+/// 持有一份用户记录：凭证重换后用新记录原样重发。
+async fn fetch_avatar_property(
+    rec: UserRecord,
+    http: &reqwest::Client,
+    salts: &crate::constants::Salts,
+    devices: &crate::http::Devices,
+    uid: &str,
+    region: &str,
+    challenge: Option<&str>,
 ) -> ApiResult<AvatarPropertyDto> {
-    let (mut rec, role) = prepare_record_user(&state, user_id, &game_uid).await?;
-    let salts = salts(&state).await;
-    let uid = role.game_uid.clone();
-    let region = role.region.clone();
-    log::info!("[avatar_property] 刷新我的角色（uid={uid}）");
-
-    let ch = challenge.as_deref();
+    let rec = &rec;
     let index = crate::game_record::fetch_player_info(
-        &state.http,
-        &salts,
-        &state.devices,
-        &rec,
-        &uid,
-        &region,
-        ch,
+        http, salts, devices, rec, uid, region, challenge,
     )
     .await?;
-    let list = crate::game_record::fetch_character_list(
-        &state.http,
-        &salts,
-        &state.devices,
-        &rec,
-        &uid,
-        &region,
-        ch,
-    )
-    .await?;
+    let list =
+        crate::game_record::fetch_character_list(http, salts, devices, rec, uid, region, challenge)
+            .await?;
 
     // 角色列表为 detail 提供 ids（与原版 GetCharacterDetailAsync 一致）
     let ids: Vec<i64> = list
@@ -732,34 +779,74 @@ pub async fn avatar_property_refresh(
         })
         .unwrap_or_default();
     let detail = crate::game_record::fetch_character_detail(
-        &state.http,
-        &salts,
-        &state.devices,
-        &rec,
-        &uid,
-        &region,
-        &ids,
-        ch,
+        http, salts, devices, rec, uid, region, &ids, challenge,
     )
     .await?;
+    Ok(AvatarPropertyDto {
+        index,
+        list,
+        detail,
+    })
+}
 
-    log::info!("[avatar_property] 刷新完成（{} 个角色）", ids.len());
+/// 一次拉齐我的角色数据（index + list + detail 三接口）
+#[tauri::command]
+pub async fn avatar_property_refresh(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    user_id: i64,
+    game_uid: String,
+    challenge: Option<String>,
+) -> ApiResult<AvatarPropertyDto> {
+    let mut user = prepare_record_user(&state, user_id, &game_uid, "avatar_property").await?;
+    let salts = salts(&state).await;
+    let uid = user.role.game_uid.clone();
+    let region = user.role.region.clone();
+    log::info!("[avatar_property] 刷新我的角色（uid={uid}）");
+
+    let dto = service::request_with_renew(
+        &state,
+        &mut user.rec,
+        user.credentials_ok,
+        "[avatar_property]",
+        |rec| {
+            fetch_avatar_property(
+                rec,
+                &state.http,
+                &salts,
+                &state.devices,
+                &uid,
+                &region,
+                challenge.as_deref(),
+            )
+        },
+    )
+    .await?;
+    let rec = &mut user.rec;
+    let AvatarPropertyDto {
+        ref index,
+        ref list,
+        ..
+    } = dto;
+
+    log::info!(
+        "[avatar_property] 刷新完成（{} 个角色）",
+        list.get("list")
+            .and_then(|v| v.as_array())
+            .map(|a| a.len())
+            .unwrap_or_default()
+    );
     // 顺带回填游戏内头像（index.role.game_head_icon）到角色档案，侧边栏选中该角色时展示
-    if let Some(head) = crate::game_record::head_icon_of(&index) {
+    if let Some(head) = crate::game_record::head_icon_of(index) {
         if let Some(role) = rec.game_roles.iter_mut().find(|r| r.game_uid == uid) {
             if role.avatar != head {
                 role.avatar = head.to_string();
-                if let Err(e) = service::save(&state, &mut rec) {
+                if let Err(e) = service::save(&state, rec) {
                     log::warn!("[avatar_property] 游戏头像回填保存失败: {e}");
                 }
             }
         }
     }
-    let dto = AvatarPropertyDto {
-        index,
-        list,
-        detail,
-    };
     // 落库：下次进入页面秒显缓存（kind=avatar_property 单条 upsert）
     if let Ok(value) = serde_json::to_value(&dto) {
         let db = state.db.lock().unwrap();
