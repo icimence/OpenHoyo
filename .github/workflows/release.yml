@@ -1,7 +1,7 @@
 # 应用发布流水线：构建 Windows 安装包 → 签名 → 创建 GitHub Release（含 latest.json 供更新器使用）
 # 触发方式:
 #   1. push v* 标签（手动兜底）
-#   2. Actions 页面手动运行（输入版本号）
+#   2. Actions 页面手动运行（输入版本号，选择初始灰度）
 #   3. version-release.yml 检测到版本日或半池切换日时自动调用
 on:
   push:
@@ -11,6 +11,11 @@ on:
       version:
         description: "版本号 (x.y.z)"
         required: true
+      initial_gray:
+        description: "初始灰度（0 暂不自动提示，10 全量）"
+        type: choice
+        default: "0"
+        options: ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10"]
       resume_android:
         description: "补发当前版本缺失的安卓包（限灰度为 0，保留已发布的 Windows 安装包）"
         type: boolean

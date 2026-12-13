@@ -16,7 +16,8 @@ CNB 最新附件地址形如 `https://cnb.cool/openhoyo/openhoyo-release/-/relea
 ## 发版与日常维护
 
 - `release.yml`：发版前生成非空说明并保存为构建产物；Windows、Android 和分发固定使用同一提交。
-  `publish-update.py release` 上传安装包与三类元数据，保留签名。手动发版默认灰度为 0，
+  `publish-update.py release` 上传安装包与三类元数据，保留签名。手动发版可选初始灰度
+  `initial_gray`（0 到 10，默认 0，10 为全量），
   `version-release.yml` 自动发版初始灰度为 10。GitHub 备用源写入成功、CNB 元数据公开读取内容一致后，
   才将 CNB 版本设为 latest。
 - `update-gray.yml`：`publish-update.py gray` 只读取 CNB 当前最新版本的通告，修改两源灰度，
