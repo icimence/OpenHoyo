@@ -240,18 +240,13 @@ jobs:
           path: dist/*.apk
           retention-days: 7
 
-  # CNB 主源 + GitHub 备用 + OSS 旧客户端兼容；全部元数据就绪后才切 CNB latest。
+  # CNB 主源 + GitHub 备用；全部元数据就绪后才切 CNB latest。
   distribute:
     needs: [release, android]
     # 安卓构建失败时桌面照常分发（notice.json 不带安卓地址，安卓端视为无更新）
     if: ${{ !cancelled() && needs.release.result == 'success' && (!inputs.resume_android || needs.android.result == 'success') }}
     runs-on: ubuntu-24.04
-    permissions:
-      id-token: write
-      contents: write
     env:
-      ROLE_ARN: acs:ram::1203685464265895:role/openhoyo-github-ci
-      OIDC_PROVIDER_ARN: acs:ram::1203685464265895:oidc-provider/GitHub-action
       VERSION: ${{ needs.release.outputs.version }}
     steps:
       - uses: actions/checkout@v7
@@ -261,8 +256,6 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: "3.x"
-
-      - run: pip install oss2
 
       - uses: actions/download-artifact@v8
         with:
@@ -286,7 +279,7 @@ jobs:
       - name: Verify Windows signatures and reject a modified installer before distribution
         run: cargo run --locked --manifest-path scripts/verify-updater/Cargo.toml -- dist/latest.json dist/*_x64-setup.exe
 
-      - name: Publish update assets and metadata to all channels
+      - name: Publish update assets and metadata to CNB and GitHub
         env:
           CNB_TOKEN: ${{ secrets.CNB_TOKEN }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

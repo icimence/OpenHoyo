@@ -6,7 +6,7 @@ from pathlib import Path
 import tempfile
 import tomllib
 import unittest
-from unittest.mock import Mock, patch
+from unittest.mock import patch
 import urllib.error
 
 spec = importlib.util.spec_from_file_location("publish_update", Path(__file__).with_name("publish-update.py"))
@@ -17,6 +17,10 @@ spec.loader.exec_module(publisher)
 class PublishUpdateTests(unittest.TestCase):
     version = "0.1.15"
     notes = "- 同步斯柯克卡池"
+
+    def setUp(self):
+        # 只允许测试显式模拟的渠道调用，防止分发逻辑意外访问外网。
+        self.enterContext(patch("urllib.request.urlopen", side_effect=AssertionError("未模拟的网络请求")))
 
     def manifest(self, version=None):
         return {"version": version or self.version, "notes": "", "platforms": {
@@ -53,7 +57,7 @@ class PublishUpdateTests(unittest.TestCase):
             self.assertEqual(source["platforms"]["windows-x86_64"]["signature"], "signed-installer")
         self.assertTrue(publisher.github_notice(notice)["android"]["url"].endswith(f"/FrostDance_{self.version}_android-arm64.apk"))
 
-    def test_automatic_release_starts_at_full_rollout_on_all_channels(self):
+    def test_automatic_release_starts_at_full_rollout_on_cnb_and_github(self):
         snapshots = []
         def upload(release_id, tag, file):
             if Path(file).name == "notice.json":
@@ -67,10 +71,9 @@ class PublishUpdateTests(unittest.TestCase):
             self.fixture(directory)
             with patch.object(publisher, "check_target"), patch.object(publisher.cnb, "create_or_get_release", return_value="id"), \
                  patch.object(publisher.cnb, "upload_asset", side_effect=upload), patch.object(publisher, "github", side_effect=github), \
-                 patch.object(publisher, "mirror_oss", side_effect=lambda version, **kw: snapshots.append(("oss", kw["notice"]))), \
                  patch.object(publisher, "verify_assets"), patch.object(publisher.cnb, "api"):
                 publisher.publish_release(self.version, directory, gray=10)
-        self.assertEqual({channel for channel, _ in snapshots}, {"cnb", "github", "oss"})
+        self.assertCountEqual([channel for channel, _ in snapshots], ["cnb", "github"])
         self.assertTrue(all(notice["gray"] == 10 for _, notice in snapshots))
         for gray in [-1, 11]:
             with self.assertRaises(ValueError):
@@ -83,6 +86,14 @@ class PublishUpdateTests(unittest.TestCase):
         self.assertRegex(caller, r"(?s)uses: \./\.github/workflows/release\.yml.*?with:.*?initial_gray: 10")
         self.assertIn("inputs.initial_gray || 0", callee)
         self.assertIn('--gray "$INITIAL_GRAY"', callee)
+
+    def test_distribution_workflows_do_not_request_cloud_identity_tokens(self):
+        workflows = Path(__file__).resolve().parents[1] / ".github/workflows"
+        for name in ["release", "version-release", "update-gray", "publish-release-notes"]:
+            with self.subTest(workflow=name):
+                workflow = (workflows / f"{name}.yml").read_text(encoding="utf-8")
+                self.assertNotRegex(workflow, r"id-token:\s*write|permissions:\s*write-all")
+                self.assertIn("contents: write", workflow)
 
     def test_signature_verifier_matches_the_desktop_updater(self):
         root = Path(__file__).resolve().parents[1]
@@ -127,7 +138,7 @@ class PublishUpdateTests(unittest.TestCase):
             apk.write_bytes(b"apk")
             with patch.object(publisher, "check_target"), patch.object(publisher.cnb, "create_or_get_release", return_value="id"), \
                  patch.object(publisher.cnb, "upload_asset") as upload, patch.object(publisher, "github"), \
-                 patch.object(publisher, "mirror_oss"), patch.object(publisher, "verify_assets"), patch.object(publisher.cnb, "api"):
+                 patch.object(publisher, "verify_assets"), patch.object(publisher.cnb, "api"):
                 publisher.publish_release(self.version, directory)
                 self.assertEqual(Path(upload.call_args_list[0].args[2]).name, branded)
                 self.assertEqual(Path(upload.call_args_list[1].args[2]).name, apk.name)
@@ -141,7 +152,7 @@ class PublishUpdateTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             publisher.version_tuple("../latest")
 
-    def test_latest_is_promoted_only_after_uploads_mirrors_and_public_verification(self):
+    def test_latest_is_promoted_only_after_github_and_public_verification(self):
         events = []
         def api(method, path, data=None):
             events.append(("api", copy.deepcopy(data)))
@@ -153,51 +164,58 @@ class PublishUpdateTests(unittest.TestCase):
                  patch.object(publisher.cnb, "upload_asset", side_effect=lambda *args: events.append(("upload", Path(args[2]).name))), \
                  patch.object(publisher.cnb, "api", side_effect=api), \
                  patch.object(publisher, "github", side_effect=lambda *args: events.append(("github", args))), \
-                 patch.object(publisher, "mirror_oss", side_effect=lambda *args, **kwargs: events.append(("oss", kwargs))), \
                  patch.object(publisher, "verify_assets", side_effect=lambda *args: events.append(("verify", None))):
                 publisher.publish_release(self.version, directory)
         self.assertEqual(events[-1], ("api", {"make_latest": "true"}))
-        self.assertLess(next(i for i, e in enumerate(events) if e[0] == "oss"), next(i for i, e in enumerate(events) if e[0] == "verify"))
+        self.assertEqual([e[1][:2] for e in events if e[0] == "github"], [("release", "upload"), ("release", "edit")])
+        self.assertEqual(events[-2], ("verify", None))
         self.assertTrue({"latest.json", "notice.json", "notes.md"}.issubset({e[1] for e in events if e[0] == "upload"}))
 
-    def test_failed_mirror_never_promotes_cnb_latest(self):
+    def test_failed_github_backup_never_promotes_cnb_latest(self):
         with tempfile.TemporaryDirectory() as temp:
             directory = Path(temp)
             self.fixture(directory)
             with patch.object(publisher, "check_target"), patch.object(publisher.cnb, "create_or_get_release", return_value="id"), \
-                 patch.object(publisher.cnb, "upload_asset"), patch.object(publisher, "github"), \
-                 patch.object(publisher, "mirror_oss", side_effect=RuntimeError("OSS failure")), patch.object(publisher.cnb, "api") as api:
+                 patch.object(publisher.cnb, "upload_asset"), patch.object(publisher, "github", side_effect=RuntimeError("GitHub failure")), \
+                 patch.object(publisher.cnb, "api") as api:
                 with self.assertRaises(RuntimeError):
                     publisher.publish_release(self.version, directory)
                 api.assert_not_called()
 
     def test_gray_retains_android_and_rejects_other_version(self):
         original = {"version": self.version, "gray": 0, "android": {"url": "https://cnb.cool/app.apk"}}
-        snapshots = []
-        def mirror(version, **kwargs):
-            snapshots.append(copy.deepcopy(kwargs["notice"]))
+        snapshots = {}
+        def upload(release_id, tag, file):
+            snapshots["cnb"] = json.loads(Path(file).read_text(encoding="utf-8"))
+        def github(command, action, tag, file, flag):
+            snapshots["github"] = json.loads(Path(file).read_text(encoding="utf-8"))
         with patch.object(publisher, "check_target", return_value={"id": "id"}), \
-             patch.object(publisher, "read_json", return_value=copy.deepcopy(original)), \
-             patch.object(publisher.cnb, "upload_asset"), patch.object(publisher, "github"), \
-             patch.object(publisher, "verify_assets"), patch.object(publisher, "mirror_oss", side_effect=mirror):
+             patch.object(publisher, "read_json", return_value=copy.deepcopy(original)) as read, \
+             patch.object(publisher.cnb, "upload_asset", side_effect=upload), patch.object(publisher, "github", side_effect=github), \
+             patch.object(publisher, "verify_assets"):
             publisher.update_gray(self.version, 10)
-        self.assertEqual(snapshots[0], {**original, "gray": 10})
+        read.assert_called_once_with(publisher.cnb.asset_url(f"v{self.version}", "notice.json"))
+        self.assertEqual(snapshots["cnb"], {**original, "gray": 10})
+        self.assertEqual(snapshots["github"], {
+            "version": self.version, "gray": 10,
+            "android": {"url": f"https://github.com/{publisher.GITHUB_REPO}/releases/download/v{self.version}/app.apk"},
+        })
         with patch.object(publisher, "latest_release", return_value={"tag_name": "v0.1.16"}):
             with self.assertRaises(ValueError):
                 publisher.check_target(self.version, exact=True)
             with self.assertRaises(ValueError):
                 publisher.check_target(self.version)
 
-    def test_gray_bootstraps_pre_migration_notice_from_oss(self):
+    def test_gray_stops_before_writing_if_cnb_notice_is_missing(self):
         missing = urllib.error.HTTPError("https://cnb.cool/notice.json", 404, "missing", {}, None)
-        old = {"version": "0.1.14", "gray": 10, "android": {"url": "https://cnb.cool/old.apk"}}
         with patch.object(publisher, "check_target", return_value={"id": "id"}), \
-             patch.object(publisher, "read_json", side_effect=[missing, old]), \
-             patch.object(publisher.cnb, "upload_asset"), patch.object(publisher, "github"), \
-             patch.object(publisher, "verify_assets"), patch.object(publisher, "mirror_oss") as mirror:
-            publisher.update_gray("0.1.14", 0)
-        self.assertEqual(mirror.call_args.kwargs["notice"]["android"], old["android"])
-        self.assertEqual(mirror.call_args.kwargs["notice"]["gray"], 0)
+             patch.object(publisher, "read_json", side_effect=missing) as read, \
+             patch.object(publisher.cnb, "upload_asset") as upload, patch.object(publisher, "github") as github:
+            with self.assertRaises(urllib.error.HTTPError):
+                publisher.update_gray(self.version, 0)
+        read.assert_called_once_with(publisher.cnb.asset_url(f"v{self.version}", "notice.json"))
+        upload.assert_not_called()
+        github.assert_not_called()
 
     def test_gray_only_overwrites_notice_in_existing_release_without_touching_latest(self):
         notice = {"version": self.version, "gray": 3, "android": {"url": "https://cnb.cool/app.apk"}}
@@ -206,7 +224,7 @@ class PublishUpdateTests(unittest.TestCase):
              patch.object(publisher.cnb, "create_or_get_release") as create, \
              patch.object(publisher.cnb, "api") as api, \
              patch.object(publisher.cnb, "upload_asset") as upload, \
-             patch.object(publisher, "github"), patch.object(publisher, "verify_assets"), patch.object(publisher, "mirror_oss"):
+             patch.object(publisher, "github"), patch.object(publisher, "verify_assets"):
             publisher.update_gray(self.version, 10)
         target.assert_called_once_with(self.version, exact=True)
         create.assert_not_called()
@@ -224,13 +242,17 @@ class PublishUpdateTests(unittest.TestCase):
             notes_file = Path(temp) / "notes.md"
             notes_file.write_text(self.notes, encoding="utf-8")
             with patch.object(publisher.cnb, "find_release_id", return_value="id"), \
-                 patch.object(publisher, "github", side_effect=github), patch.object(publisher.cnb, "upload_asset"), \
-                 patch.object(publisher.cnb, "api") as api, patch.object(publisher, "read_json", return_value={"version": "0.1.16"}), \
-                 patch.object(publisher, "verify_assets"), patch.object(publisher, "mirror_oss") as mirror:
+                 patch.object(publisher, "github", side_effect=github) as gh, patch.object(publisher.cnb, "upload_asset") as upload, \
+                 patch.object(publisher.cnb, "api") as api, patch.object(publisher, "verify_assets"):
                 publisher.publish_notes(self.version, notes_file)
-            self.assertIsNone(mirror.call_args.kwargs["manifest"])
-            self.assertEqual(mirror.call_args.kwargs["notes"], self.notes)
-            self.assertFalse(any("make_latest" in call.args[2] for call in api.call_args_list))
+            tag = f"v{self.version}"
+            self.assertCountEqual([(call.args[0], call.args[1], Path(call.args[2]).name) for call in upload.call_args_list], [
+                ("id", tag, "notes.md"), ("id", tag, "latest.json"),
+            ])
+            api.assert_called_once_with("PATCH", f"/{publisher.cnb.REPO}/-/releases/id", {"body": self.notes})
+            self.assertEqual([call.args[:3] for call in gh.call_args_list], [
+                ("release", "download", tag), ("release", "upload", tag), ("release", "edit", tag),
+            ])
 
     def test_existing_cnb_release_body_is_updated_without_changing_latest(self):
         with patch.object(publisher.cnb, "find_release_id", return_value="id"), patch.object(publisher.cnb, "api") as api:
@@ -243,16 +265,13 @@ class PublishUpdateTests(unittest.TestCase):
         self.assertTrue(api.call_args.args[2]["draft"])
         self.assertEqual(api.call_args.args[2]["make_latest"], "false")
 
-    def test_oss_keeps_legacy_object_paths_and_notice_schema(self):
-        oss = Mock()
-        manifest, _, notice = publisher.metadata(self.version, self.manifest(), self.notes, True)
-        with patch.object(publisher, "module", return_value=oss):
-            publisher.mirror_oss(self.version, manifest=manifest, notice=notice, notes=self.notes)
-        self.assertEqual([call.args[0] for call in oss.put.call_args_list], [
-            f"updates/releases/v{self.version}.md", "updates/latest.json", "updates/notice.json",
+    def test_desktop_checks_cnb_then_github_only(self):
+        root = Path(__file__).resolve().parents[1]
+        config = json.loads((root / "src-tauri/tauri.conf.json").read_text(encoding="utf-8"))
+        self.assertEqual(config["plugins"]["updater"]["endpoints"], [
+            "https://cnb.cool/openhoyo/openhoyo-release/-/releases/latest/download/latest.json",
+            "https://github.com/icimence/OpenHoyo/releases/latest/download/latest.json",
         ])
-        self.assertEqual(json.loads(oss.put.call_args_list[-1].args[1]), notice)
-        self.assertEqual(oss.verify.call_count, 3)
 
     def test_public_verification_failure_never_promotes_latest(self):
         with tempfile.TemporaryDirectory() as temp:
@@ -260,7 +279,7 @@ class PublishUpdateTests(unittest.TestCase):
             self.fixture(directory)
             with patch.object(publisher, "check_target"), patch.object(publisher.cnb, "create_or_get_release", return_value="id"), \
                  patch.object(publisher.cnb, "upload_asset"), patch.object(publisher, "github"), \
-                 patch.object(publisher, "mirror_oss"), patch.object(publisher, "verify_assets", side_effect=ValueError("not public")), \
+                 patch.object(publisher, "verify_assets", side_effect=ValueError("not public")), \
                  patch.object(publisher.cnb, "api") as api:
                 with self.assertRaises(ValueError):
                     publisher.publish_release(self.version, directory)

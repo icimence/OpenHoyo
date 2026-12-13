@@ -1,4 +1,4 @@
-// 应用更新检查（CNB 主源、GitHub 备用、OSS 迁移兼容，minisign 签名校验）
+// 应用更新检查（CNB 主源、GitHub 备用，minisign 签名校验）
 import type { Update } from "@tauri-apps/plugin-updater";
 import { api, isApiError } from "./api";
 import { mdToHtml } from "./md";
@@ -24,7 +24,7 @@ type DownloadPhase = "dialog" | "background";
 let downloadPhase: DownloadPhase = "dialog";
 
 // ---------------------------------------------------------------------------
-// 版本比较与灰度门控（对应 BetterGI UpdateFromOss 的 Gray 逻辑）
+// 版本比较与灰度门控
 // ---------------------------------------------------------------------------
 
 /** a 是否比 b 新（按点分段数值比较，忽略预发布后缀） */
@@ -66,7 +66,7 @@ function withTimeout<T>(p: Promise<T>, ms: number): Promise<T> {
 }
 
 /**
- * 检查更新。后端按 CNB → GitHub → OSS 读取 notice.json（含灰度）：
+ * 检查更新。后端按 CNB → GitHub 读取 notice.json（含灰度）：
  *   - 通告无新版本 → 已是最新
  *   - 自动检查未命中灰度 → 静默跳过；手动检查为逃生门，不受灰度限制
  *   - 所有通告源不可达 → 尝试 Tauri updater 的清单源

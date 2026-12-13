@@ -277,10 +277,10 @@ export const api = {
 
   // ---- 更新体系 ----
 
-  /** OSS 版本通告（灰度门控主源，失败时前端回退 GitHub 直查） */
+  /** 带灰度比例的版本通告（CNB 主源，GitHub 备用） */
   updateNotice: () => invoke<UpdateNotice>("update_notice"),
 
-  /** 指定版本的更新说明 markdown（OSS 主源，GitHub 兜底） */
+  /** 指定版本的更新说明 markdown（CNB 主源，GitHub 兜底） */
   updateNotes: (version: string) => invoke<string>("update_notes", { version }),
 
   /** 安卓：应用内下载 APK，进度经 update://android-progress 推送，返回本地路径 */
@@ -356,7 +356,7 @@ export interface FeedbackResult {
   clipboardOk: boolean;
 }
 
-/** 多源 notice.json（CNB → GitHub → OSS，update_notice 命令返回） */
+/** 多源 notice.json（CNB → GitHub，update_notice 命令返回） */
 export interface UpdateNotice {
   version: string;
   gray: number;
