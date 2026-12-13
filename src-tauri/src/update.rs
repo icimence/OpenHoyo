@@ -1,5 +1,4 @@
-//! 更新数据：CNB 主源、GitHub 备用，OSS 保留为迁移兼容源。
-//! 发布工作流同步三边；客户端只读公开附件，不需要 CNB 令牌。
+//! 更新数据：CNB 主源、GitHub 备用。客户端只读公开附件，不需要 CNB 令牌。
 
 use crate::constants::Salts;
 use crate::http::{self, Devices, RequestSpec, ResponseFormat};
@@ -9,7 +8,6 @@ use serde::Serialize;
 use std::time::Duration;
 use tauri::State;
 
-const OSS_BASE: &str = "https://openhoyo-updates.oss-cn-hangzhou.aliyuncs.com/updates";
 const CNB_BASE: &str = "https://cnb.cool/openhoyo/openhoyo-release/-/releases";
 const GITHUB_BASE: &str = "https://github.com/icimence/OpenHoyo/releases";
 
@@ -103,7 +101,7 @@ async fn notice_from_sources(
     Err(ApiError::retcode(-30, "所有更新通告源均不可用"))
 }
 
-/// CNB → GitHub → OSS（兼容迁移前的发布）；保留各源的灰度门控。
+/// CNB → GitHub，保留各源的灰度门控。
 #[tauri::command]
 pub async fn update_notice(state: State<'_, AppState>) -> ApiResult<UpdateNotice> {
     log::info!("[updater] 拉取更新通告");
@@ -118,7 +116,6 @@ pub async fn update_notice(state: State<'_, AppState>) -> ApiResult<UpdateNotice
                 "GitHub",
                 format!("{GITHUB_BASE}/latest/download/notice.json"),
             ),
-            ("OSS", format!("{OSS_BASE}/notice.json")),
         ],
     )
     .await;
@@ -253,7 +250,7 @@ fn readable_notes(text: &str) -> bool {
         && !text.to_ascii_lowercase().starts_with("<html")
 }
 
-/// 指定版本附件按 CNB → GitHub → OSS 读取，旧 GitHub Release 正文作为最后兜底。
+/// 指定版本附件按 CNB → GitHub 读取，旧 GitHub Release 正文作为最后兜底。
 #[tauri::command]
 pub async fn update_notes(state: State<'_, AppState>, version: String) -> ApiResult<String> {
     log::info!("[updater] 拉取更新说明 version={version}");
@@ -271,11 +268,6 @@ pub async fn update_notes(state: State<'_, AppState>, version: String) -> ApiRes
         (
             "GitHub",
             format!("{GITHUB_BASE}/download/v{version}/notes.md"),
-            ResponseFormat::Text,
-        ),
-        (
-            "OSS",
-            format!("{OSS_BASE}/releases/v{version}.md"),
             ResponseFormat::Text,
         ),
         (
@@ -370,19 +362,19 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn invalid_notice_falls_back_to_legacy_oss() {
+    async fn invalid_notice_falls_back_to_github_without_android() {
         let (invalid, first) = server("200 OK", r#"{"version":"0.1.15","gray":100}"#);
-        let (legacy, second) = server("200 OK", r#"{"version":"0.1.14","gray":10}"#);
+        let (backup, second) = server("200 OK", r#"{"version":"0.1.15","gray":10}"#);
         let client = reqwest::Client::builder().no_proxy().build().unwrap();
         let result = notice_from_sources(
             &client,
             &Salts::default(),
             &Devices::new(),
-            &[("CNB", invalid), ("OSS", legacy)],
+            &[("CNB", invalid), ("GitHub", backup)],
         )
         .await
         .unwrap();
-        assert_eq!(result.version, "0.1.14");
+        assert_eq!(result.version, "0.1.15");
         assert_eq!(result.gray, 10);
         assert!(result.android_url.is_none());
         first.join().unwrap();

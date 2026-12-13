@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""统一发布更新数据：CNB 主源、GitHub 备用、OSS 旧客户端兼容。仅在 CI 中执行写入。"""
+"""统一发布更新数据：CNB 主源、GitHub 备用。仅在 CI 中执行写入。"""
 import argparse
 import copy
 import importlib.util
@@ -24,7 +24,6 @@ def module(name, file):
 
 cnb = module("cnb_release", "cnb-release.py")
 GITHUB_REPO = os.environ.get("GITHUB_REPOSITORY", "icimence/OpenHoyo")
-OSS_BASE = "https://openhoyo-updates.oss-cn-hangzhou.aliyuncs.com/updates"
 
 
 def version_tuple(version):
@@ -144,22 +143,6 @@ def verify_assets(tag, files):
             time.sleep(2 ** attempt)
 
 
-def mirror_oss(version, *, manifest=None, notice=None, notes=None):
-    # 用户尚未授权移除这条兼容链路：沿用 OIDC→STS，无长期阿里云密钥。
-    oss = module("oss_publish", "oss-sts-publish.py")
-    keys = []
-    if notes is not None:
-        key = f"updates/releases/v{version}.md"
-        oss.put(key, (notes.strip() + "\n").encode(), "text/markdown")
-        keys.append(key)
-    for key, data in [("updates/latest.json", manifest), ("updates/notice.json", notice)]:
-        if data is not None:
-            oss.put(key, json.dumps(data, ensure_ascii=False).encode(), "application/json")
-            keys.append(key)
-    for key in keys:
-        oss.verify(key)
-
-
 def upload_metadata(release_id, tag, directory, values):
     files = []
     for name, value in values.items():
@@ -198,10 +181,9 @@ def publish_release(version, directory, *, gray=0):
         backup_notice = write_json(github_dir / "notice.json", github_notice(notice))
         github("release", "upload", tag, str(backup_file), str(backup_notice), str(work / "notes.md"), "--clobber")
         github("release", "edit", tag, "--notes-file", str(work / "notes.md"))
-        mirror_oss(version, manifest=domestic, notice=notice, notes=notes)
         cnb.api("PATCH", f"/{cnb.REPO}/-/releases/{release_id}", {"draft": False, "make_latest": "false"})
         verify_assets(tag, files)
-        # 全部资产、说明、备用源和旧客户端兼容数据均就绪后，才切换国内主入口。
+        # GitHub 备用源就绪且 CNB 元数据通过公开读取校验后，才切换国内主入口。
         cnb.api("PATCH", f"/{cnb.REPO}/-/releases/{release_id}", {"make_latest": "true"})
 
 
@@ -210,13 +192,7 @@ def update_gray(version, gray):
         raise ValueError("gray 必须为 0~10")
     live = check_target(version, exact=True)
     tag = f"v{version}"
-    try:
-        notice = read_json(cnb.asset_url(tag, "notice.json"))
-    except urllib.error.HTTPError as error:
-        # 兼容迁移前发布的版本，它们的 CNB Release 尚没有 notice 附件。
-        if error.code != 404:
-            raise
-        notice = read_json(f"{OSS_BASE}/notice.json")
+    notice = read_json(cnb.asset_url(tag, "notice.json"))
     if notice.get("version") != version:
         raise ValueError("版本通告与目标版本不一致，拒绝丢弃安卓地址或改写其它版本")
     notice["gray"] = gray
@@ -224,7 +200,6 @@ def update_gray(version, gray):
         files = upload_metadata(live["id"], tag, Path(temp), {"notice.json": notice})
         backup_file = write_json(Path(temp) / "github" / "notice.json", github_notice(notice))
         github("release", "upload", tag, str(backup_file), "--clobber")
-        mirror_oss(version, notice=notice)
         verify_assets(tag, files)
 
 
@@ -247,9 +222,6 @@ def publish_notes(version, notes_file):
         backup_file = write_json(directory / "github" / "latest.json", backup)
         github("release", "upload", tag, str(backup_file), str(directory / "notes.md"), "--clobber")
         github("release", "edit", tag, "--notes-file", str(directory / "notes.md"))
-        # 历史版本可以补说明，但不能把线上 latest 降回旧版本。
-        current = read_json(f"{OSS_BASE}/latest.json")
-        mirror_oss(version, manifest=domestic if current.get("version") == version else None, notes=notes)
         verify_assets(tag, files)
 
 
