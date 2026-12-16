@@ -375,7 +375,7 @@ export interface GachaArchiveDto {
 
 export interface HomeFeed {
   pools: { gacha_type: number; name: string; version: string; end_time: number; names: string[] }[];
-  announcements: { id: string; title: string; category: string; date: string }[];
+  announcements: { id: string; title: string; category: string; date: string; end_time: string; content?: string }[];
   announcement_error: ApiErrorShape | null;
 }
 

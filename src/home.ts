@@ -3,6 +3,7 @@ import { cachedDailyNote, DAILY_NOTE_TTL, loadDailyNote } from "./daily-note-dat
 import { dailyOverviewHtml, transformerText } from "./daily-note-view";
 import { escapeHtml as esc } from "./html";
 import { abyssSummary, hardSummary, pityValue, progressPercent, remaining, theaterSummary, type CycleSummary } from "./home-model";
+import { homePools, poolExpiry } from "./home-pools.mjs";
 import { currentRoleOf, selectRole } from "./role";
 import { bindSelect, selectTrigger } from "./select";
 import { closeDialog, onDialogCancel, openDialog, toast } from "./ui";
@@ -40,8 +41,12 @@ export function renderHomePage(content: HTMLElement, context: Context): () => vo
   let statsError = "";
   let statsVersion = 0;
   let pityPage = 0;
-  let feed = feedCache.get(user?.is_oversea ?? false)?.data;
+  const oversea = user?.is_oversea ?? false;
+  let feed = feedCache.get(oversea)?.data;
   let feedError = "";
+  let loadingFeed = false;
+  let poolError = false;
+  let poolTimer: number | undefined;
   let newsTab = "game";
   let announcementCount = ANNOUNCEMENT_BATCH_SIZE;
   let newsObserver: IntersectionObserver | undefined;
@@ -162,13 +167,26 @@ export function renderHomePage(content: HTMLElement, context: Context): () => vo
     }
   }
   function renderFeed(): void {
-    const pools = feed?.pools ?? [];
+    const now = Date.now();
+    const expires = feed ? poolExpiry(feed.pools, oversea, now) : 0;
+    const pools = feed && expires > now ? feed.pools : [];
+    window.clearTimeout(poolTimer);
+    if (Number.isFinite(expires) && expires > now) {
+      poolTimer = window.setTimeout(() => {
+        if (!active()) return;
+        renderFeed();
+        void loadFeed(false);
+      }, Math.min(expires - now, 2_147_483_647));
+    }
     el("home-pool-countdown").textContent = pools[0] ? remaining(pools[0].end_time) : "";
     const poolColumn = (weapon: boolean) => {
       const items = pools.filter(pool => (pool.gacha_type === 302) === weapon);
       return `<section class="home-pool-column" aria-label="${weapon ? "当期武器祈愿" : "当期角色祈愿"}"><h4>${weapon ? "武器活动 · 神铸赋形" : "角色活动祈愿"}</h4>${items.map(pool => pool.names.map(name => `<div class="home-pool-row"><div class="home-pool-portrait"><img src="${iconSrc(name)}" ${iconFallbackAttr(name)} alt="${esc(name)}" loading="lazy"/></div><div><strong>${esc(name)}</strong><span>${esc(pool.name)} · ${esc(pool.version)}</span></div></div>`).join("")).join("") || '<div class="home-content-empty">暂无当期信息</div>'}</section>`;
     };
-    el("home-pools").innerHTML = pools.length ? `<div class="home-pool-columns">${poolColumn(false)}${poolColumn(true)}</div>` : `<div class="home-content-empty">${user?.is_oversea ? "国际服活动请以游戏内公告为准" : feed ? "当前暂无可用卡池信息" : feedError ? "卡池信息暂时不可用" : "正在加载当期祈愿…"}</div>`;
+    const empty = oversea ? "国际服活动请以游戏内公告为准"
+      : poolError || feedError ? '当期祈愿同步失败 <button class="home-link" data-feed-retry>重试</button>'
+      : expires > now ? "当前没有开放的活动祈愿" : "正在加载当期祈愿…";
+    el("home-pools").innerHTML = pools.length ? `<div class="home-pool-columns">${poolColumn(false)}${poolColumn(true)}</div>` : `<div class="home-content-empty">${empty}</div>`;
     renderNews();
   }
   function stopNewsLoading(): void {
@@ -227,17 +245,33 @@ export function renderHomePage(content: HTMLElement, context: Context): () => vo
     }
   }
   async function loadFeed(force: boolean): Promise<void> {
-    const oversea = user?.is_oversea ?? false;
+    if (loadingFeed) return;
     const cached = feedCache.get(oversea);
-    if (!force && cached && !cached.data.announcement_error && Date.now() - cached.fetched < 10 * 60_000) return;
+    const now = Date.now();
+    if (!force && cached && !cached.data.announcement_error && now - cached.fetched < 10 * 60_000
+      && poolExpiry(cached.data.pools, oversea, now) > now) return;
+    loadingFeed = true;
     try {
       const data = await api.homeFeed(oversea);
       if (!active()) return;
+      poolError = false;
+      if (!data.announcement_error) {
+        const bundled = data.pools.length > 0;
+        try {
+          data.pools = homePools(data, oversea);
+          if (!bundled && data.pools.length) console.info(`[home] 已从官方公告补齐 ${data.pools[0].version} 当期祈愿`);
+        } catch (error) {
+          poolError = true;
+          console.warn(`[home] 解析祈愿公告失败: ${errText(error)}`);
+        }
+      }
+      if (!data.pools.length && feed?.pools.length && poolExpiry(feed.pools, oversea) > Date.now()) data.pools = feed.pools;
       // 公开资讯刷新失败时保留已有公告，错误仍明确提示。
       if (data.announcement_error && feed?.announcements.length) data.announcements = feed.announcements;
       feed = data; feedError = data.announcement_error ? showError(data.announcement_error,"加载公告") : "";
       feedCache.set(oversea,{data,fetched:Date.now()}); renderFeed();
     } catch (error) { if (active()) { feedError = showError(error,"加载公开资讯"); renderFeed(); } }
+    finally { loadingFeed = false; }
   }
   async function refresh(force: boolean): Promise<void> {
     if (refreshing) return;
@@ -266,7 +300,8 @@ export function renderHomePage(content: HTMLElement, context: Context): () => vo
     } else if (btn.dataset.announcement) {
       const announcement = feed?.announcements.find(a => a.id === btn.dataset.announcement); if (!announcement) return;
       btn.disabled = true;
-      void api.homeAnnouncement(user?.is_oversea ?? false,announcement.id).then(html => {
+      const body = announcement.content ? Promise.resolve(announcement.content) : api.homeAnnouncement(oversea,announcement.id);
+      void body.then(html => {
         if (!active()) return;
         const fragment = announcementFragment(html);
         openDialog(esc(announcement.title),'<article class="home-announcement-body" aria-label="公告正文"></article>',null,{lightDismiss:true});
@@ -290,5 +325,5 @@ export function renderHomePage(content: HTMLElement, context: Context): () => vo
   renderAccount(); renderNote(); renderPity(); renderCycles(); renderFeed();
   void refresh(false);
   const timer = window.setInterval(() => { if (active() && !refreshing) void refresh(false); },DAILY_NOTE_TTL);
-  return () => { alive = false; generation++; stopNewsLoading(); window.clearInterval(timer); };
+  return () => { alive = false; generation++; stopNewsLoading(); window.clearInterval(timer); window.clearTimeout(poolTimer); };
 }

@@ -1,4 +1,4 @@
-//! 首页公开内容：当期祈愿使用内置公告元数据，游戏公告走统一 HTTP 层。
+//! 首页公开内容：当期祈愿优先使用内置元数据，缺失时附带国服祈愿公告正文供首页解析。
 use crate::http::{self, Profile, RequestSpec};
 use crate::response::{unwrap_envelope, ApiError, ApiResult};
 use crate::state::{salts, AppState};
@@ -41,12 +41,24 @@ fn active_pools(now: i64) -> Vec<HomePool> {
         .collect()
 }
 
+fn complete_pools(pools: &[HomePool]) -> bool {
+    pools.len() == 3
+        && [(301, 1), (400, 1), (302, 2)].iter().all(|&(kind, count)| {
+            pools
+                .iter()
+                .any(|p| p.gacha_type == kind && p.names.len() == count)
+        })
+}
+
 #[derive(Debug, Serialize)]
 pub struct HomeAnnouncement {
     id: String,
     title: String,
     category: String,
     date: String,
+    end_time: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    content: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -71,14 +83,18 @@ fn announcement_url(oversea: bool, content: bool) -> String {
     format!("https://{host}/common/{biz}/announcement/api/{method}?game=hk4e&game_biz={biz}&lang=zh-cn&bundle_id={biz}&platform=pc&region={region}&level=55&uid=100000000")
 }
 
+fn announcement_id(item: &Value) -> Option<String> {
+    item["ann_id"]
+        .as_str()
+        .map(str::to_owned)
+        .or_else(|| item["ann_id"].as_i64().map(|id| id.to_string()))
+}
+
 fn parse_announcements(data: &Value) -> Vec<HomeAnnouncement> {
     let mut result = Vec::new();
     for group in data["list"].as_array().into_iter().flatten() {
         for item in group["list"].as_array().into_iter().flatten() {
-            let id = item["ann_id"]
-                .as_str()
-                .map(str::to_owned)
-                .or_else(|| item["ann_id"].as_i64().map(|id| id.to_string()));
+            let id = announcement_id(item);
             let title = item["title"].as_str().unwrap_or("");
             if let Some(id) = id.filter(|_| !title.trim().is_empty()) {
                 if result.iter().any(|a: &HomeAnnouncement| a.id == id) {
@@ -93,12 +109,33 @@ fn parse_announcements(data: &Value) -> Vec<HomeAnnouncement> {
                         .unwrap_or("公告")
                         .to_string(),
                     date: item["start_time"].as_str().unwrap_or("").to_string(),
+                    end_time: item["end_time"].as_str().unwrap_or("").to_string(),
+                    content: None,
                 });
             }
         }
     }
     result.sort_by(|a, b| b.date.cmp(&a.date));
     result
+}
+
+async fn announcement_contents(state: &AppState, oversea: bool) -> ApiResult<Value> {
+    let response = http::request::<Value>(
+        &state.http,
+        &salts(state).await,
+        &state.devices,
+        RequestSpec::get(announcement_url(oversea, true), Profile::Public),
+    )
+    .await?;
+    unwrap_envelope(response.envelope, "公告正文")
+}
+
+fn find_content<'a>(data: &'a Value, id: &str) -> Option<&'a str> {
+    data["list"].as_array()?.iter().find_map(|item| {
+        (announcement_id(item).as_deref() == Some(id))
+            .then(|| item["content"].as_str())
+            .flatten()
+    })
 }
 
 #[tauri::command]
@@ -112,7 +149,7 @@ pub async fn home_feed(state: State<'_, AppState>, is_oversea: bool) -> ApiResul
         RequestSpec::get(announcement_url(is_oversea, false), Profile::Public),
     )
     .await;
-    let (announcements, announcement_error) =
+    let (mut announcements, announcement_error) =
         match response.and_then(|r| unwrap_envelope(r.envelope, "游戏公告")) {
             Ok(data) => (parse_announcements(&data), None),
             Err(e) => {
@@ -125,11 +162,31 @@ pub async fn home_feed(state: State<'_, AppState>, is_oversea: bool) -> ApiResul
             }
         };
     // 国服元数据不能套用到国际服的祈愿时间。
-    let pools = if is_oversea {
+    let mut pools = if is_oversea {
         Vec::new()
     } else {
         active_pools(chrono::Utc::now().timestamp())
     };
+    if !pools.is_empty() && !complete_pools(&pools) {
+        log::warn!("[home] 内置卡池缺少角色双池或双 UP 武器，改用祈愿公告");
+        pools.clear();
+    }
+    // getAnnContent 一次返回全部正文，只把祈愿公告带到前端。失败不影响公告列表。
+    if !is_oversea && pools.is_empty() && announcements.iter().any(|a| a.category == "扭蛋") {
+        log::info!("[home] 内置卡池未覆盖当前时间，获取国服祈愿公告正文");
+        match announcement_contents(&state, false).await {
+            Ok(data) => {
+                for ann in announcements.iter_mut().filter(|a| a.category == "扭蛋") {
+                    ann.content = find_content(&data, &ann.id).map(str::to_owned);
+                }
+            }
+            Err(e) => log::warn!(
+                "[home] 祈愿公告正文失败 retcode={} message={}",
+                e.code,
+                e.message
+            ),
+        }
+    }
     log::info!(
         "[home] 公开内容就绪（卡池={}，公告={}）",
         pools.len(),
@@ -150,28 +207,9 @@ pub async fn home_announcement(
 ) -> ApiResult<String> {
     log::info!("[home] 获取公告正文（oversea={is_oversea}）");
     let result = async {
-        let salts = salts(&state).await;
-        let response = http::request::<Value>(
-            &state.http,
-            &salts,
-            &state.devices,
-            RequestSpec::get(announcement_url(is_oversea, true), Profile::Public),
-        )
-        .await?;
-        let data = unwrap_envelope(response.envelope, "公告正文")?;
-        data["list"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .find_map(|item| {
-                let id = item["ann_id"]
-                    .as_str()
-                    .map(str::to_owned)
-                    .or_else(|| item["ann_id"].as_i64().map(|id| id.to_string()));
-                (id.as_deref() == Some(announcement_id.as_str()))
-                    .then(|| item["content"].as_str().map(str::to_owned))
-                    .flatten()
-            })
+        let data = announcement_contents(&state, is_oversea).await?;
+        find_content(&data, &announcement_id)
+            .map(str::to_owned)
             .ok_or_else(|| ApiError::empty_data("公告正文已下架，请刷新公告列表"))
     }
     .await;
@@ -216,6 +254,38 @@ mod tests {
         let anns = parse_announcements(&value);
         assert_eq!(anns.len(), 2);
         assert_eq!(anns[0].id, "1");
+    }
+
+    #[test]
+    fn wish_details_join_by_id_and_preserve_the_announcement_end_date() {
+        let list = parse_announcements(&serde_json::json!({"list": [{"list": [{
+            "ann_id": 21975, "title": "万序衍盈", "tag_label": "扭蛋",
+            "end_time": "2026-11-24 17:59:00"
+        }]}]}));
+        let bodies = serde_json::json!({"list": [
+            {"ann_id": 21976, "content": "芙宁娜"},
+            {"ann_id": "21975", "content": "米提亚"}
+        ]});
+        let wish = &list[0];
+        assert_eq!(wish.category, "扭蛋");
+        assert_eq!(wish.end_time, "2026-11-24 17:59:00");
+        assert!(find_content(&bodies, &wish.id).unwrap().contains("米提亚"));
+        assert!(find_content(&bodies, "missing").is_none());
+    }
+
+    #[test]
+    fn incomplete_bundled_banners_need_announcement_fallback() {
+        let mut pools = active_pools(
+            chrono::DateTime::parse_from_rfc3339("2026-11-04T06:00:00+08:00")
+                .unwrap()
+                .timestamp(),
+        );
+        assert!(complete_pools(&pools));
+        let weapon = pools.iter_mut().find(|p| p.gacha_type == 302).unwrap();
+        weapon.names.pop();
+        assert!(!complete_pools(&pools));
+        pools.pop();
+        assert!(!complete_pools(&pools));
     }
 
     #[test]
