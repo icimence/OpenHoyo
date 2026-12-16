@@ -7,7 +7,8 @@ import { fileURLToPath } from "node:url";
 import test from "node:test";
 import { parseAnnouncements } from "./official-gacha.mjs";
 import { fetchOfficialItems, mergeCatalog, resolveAnnouncedItems } from "./official-items.mjs";
-import { futureVersions } from "./version-table.mjs";
+import { activeVersion, futureVersions, gachaWindow } from "./version-table.mjs";
+import { releasePlan } from "./check-gacha-release.mjs";
 
 const fixture = (name) => JSON.parse(readFileSync(new URL(`fixtures/${name}.json`, import.meta.url), "utf8"));
 const announcements = fixture("gacha-announcements-7.2");
@@ -61,6 +62,52 @@ test("version extrapolation keeps the current version after the static table gro
   assert.ok(versions.some((v) => v.version === "7.2" && v.date === "2026-11-04"));
   assert.ok(versions.some((v) => v.version === "7.4" && v.date === "2027-01-27"));
   assert.equal(versions.filter((v) => v.date > "2027-02-01").length, 2);
+});
+
+const at = (local) => Date.parse(local + "+08:00");
+const events = JSON.parse(readFileSync(new URL("../src-tauri/src/data/gacha_events.json", import.meta.url)));
+const through72 = events.filter((e) => e.From < "2026-12-16");
+
+test("版本日未执行时次日仍能补齐 7.3 上半，版本间的空档不补发旧池", () => {
+  const plan = (time) => releasePlan(through72, "0.2.7", at(time));
+  assert.equal(plan("2026-12-15T23:02:00").should_run, false);
+  assert.equal(activeVersion("2026-12-16").version, "7.3");
+  const expected = { should_run: true, app_version: "0.2.8", game_version: "7.3",
+    game_phase: "first", gacha_from: "2026-12-16 06:00:00" };
+  assert.deepEqual(plan("2026-12-16T04:30:00"), expected);
+  assert.deepEqual(plan("2026-12-17T11:30:00"), expected);
+  assert.equal(gachaWindow(at("2026-12-16T05:59:59")), null);
+  assert.equal(gachaWindow(at("2026-12-16T06:00:00")).to, "2027-01-05 17:59:59");
+  assert.equal(plan("2027-01-05T04:30:00").game_phase, "second");
+});
+
+test("半池切换日提前同步，不重复发布，漏池和缺失的武器双 UP 会重试", () => {
+  const now = at("2026-11-24T04:30:00");
+  const plan = (rows, force) => releasePlan(rows, "0.2.3", now, force);
+  assert.equal(gachaWindow(now).half, "firstHalf");
+  assert.equal(plan(through72).should_run, false);
+  assert.equal(plan(through72, true).game_phase, "second");
+  assert.equal(plan(through72.filter((e) => e.Type !== 500)).should_run, false);
+  for (const type of [301, 400, 302]) {
+    assert.equal(plan(through72.filter((e) => e.Type !== type)).game_phase, "second");
+  }
+  const broken = structuredClone(through72);
+  broken.findLast((e) => e.Type === 302).UpOrangeList.pop();
+  assert.equal(plan(broken).should_run, true);
+});
+
+test("同一公告列表里仅解析本期的完整正文，不能跨期拼凑", () => {
+  const both = [...second.list, ...announcements.list];
+  for (const [source, target] of [[announcements, window], [second, secondWindow]]) {
+    assert.deepEqual(parseAnnouncements(both, source.contents, target),
+      parseAnnouncements(source.list, source.contents, target));
+  }
+  assert.throws(() => parseAnnouncements([...second.list, ...announcements.list.slice(1)],
+    [...second.contents, ...announcements.contents], window), /缺少 301/);
+  assert.throws(() => parseAnnouncements([{ ...announcements.list[0], end_time: "" }, ...both],
+    announcements.contents, window), /缺少有效公告结束日期/);
+  const irregular = second.list.map((a) => /集录/.test(a.title) ? { ...a, end_time: "2026-12-14 14:59:59" } : a);
+  assert.throws(() => parseAnnouncements(irregular, second.contents, secondWindow), /集录.*结束日期.*与版本表不符/);
 });
 
 test("missing or ambiguous game IDs stop generation instead of inventing IDs", () => {
@@ -140,7 +187,9 @@ function runPipeline(source, now) {
     mkdirSync(join(work, "src-tauri/src/data"), { recursive: true });
     for (const name of ["sync-item-catalog.mjs", "gen-gacha-events.mjs", "official-gacha.mjs", "official-items.mjs", "version-table.mjs"]) cpSync(join(root, "scripts", name), join(work, "scripts", name));
     for (const name of ["gacha_events.json", "item_names.json", "item_meta.json"]) cpSync(join(root, "src-tauri/src/data", name), join(work, "src-tauri/src/data", name));
-    const before = JSON.parse(readFileSync(join(work, "src-tauri/src/data/gacha_events.json")));
+    // 回放 7.2 时只比较当时已有的历史，后续版本入库不应使旧样本失效。
+    const before = through72;
+    writeFileSync(join(work, "src-tauri/src/data/gacha_events.json"), JSON.stringify(before));
     const mock = `
       const fixtures = ${JSON.stringify(source)};
       Date.now = () => Date.parse('${now}');
@@ -160,7 +209,7 @@ function runPipeline(source, now) {
       await import('./scripts/gen-gacha-events.mjs');
     `;
     writeFileSync(join(work, "run.mjs"), mock);
-    const result = spawnSync(process.execPath, ["run.mjs"], { cwd: work, encoding: "utf8" });
+    const result = spawnSync(process.execPath, ["run.mjs"], { cwd: work, encoding: "utf8", env: { ...process.env, GACHA_FROM: "" } });
     assert.equal(result.status, 0, result.error?.message ?? result.stderr);
     return { before, after: JSON.parse(readFileSync(join(work, "src-tauri/src/data/gacha_events.json"))) };
   } finally {

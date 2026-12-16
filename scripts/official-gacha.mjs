@@ -1,4 +1,6 @@
 // 当期 UP 决策只读米哈游公告列表和正文；真实游戏 ID 另从官方养成计算器补齐。
+import { gachaWindow } from "./version-table.mjs";
+
 const BASE = "https://hk4e-ann-api.mihoyo.com/common/hk4e_cn/announcement/api/";
 const QUERY = "?game=hk4e&game_biz=hk4e_cn&lang=zh-cn&bundle_id=hk4e_cn&platform=pc&region=cn_gf01&level=55&uid=100000000";
 
@@ -126,10 +128,24 @@ function chronicledPool(title, content, fail) {
 export function parseAnnouncements(list, contents, expectedWindow) {
   const bodies = new Map(contents.map((a) => [String(a.ann_id), a.content]));
   const pools = [];
+  const endDate = expectedWindow?.to.slice(0, 10);
+  const otherDates = new Set();
   for (const announcement of list) {
     const title = announcement.title ?? "";
     if (announcement.tag_label !== "扭蛋" || !/概率\s*UP|集录祈愿/.test(title) || /常驻祈愿/.test(title)) continue;
     const fail = (message) => { throw new Error(`官方公告 ${announcement.ann_id}「${title}」：${message}`); };
+    // 新池预告和仍在开放的旧池会同时列出。先按版本表的结束日期分期，再校验本期正文。
+    if (endDate) {
+      const date = announcement.end_time?.slice(0, 10);
+      const midday = Date.parse(`${date}T12:00:00+08:00`);
+      if (!Number.isFinite(midday)) fail("缺少有效公告结束日期");
+      if (date !== endDate) {
+        // 仅排除能确认属于另一窗口的公告，避免静默丢掉日期异常的集录祈愿。
+        if (gachaWindow(midday)?.to.slice(0, 10) !== date) fail(`公告结束日期 ${date} 与版本表不符`);
+        otherDates.add(date);
+        continue;
+      }
+    }
     const content = bodies.get(String(announcement.ann_id));
     if (!content) fail("缺少正文，无法解析完整五星/四星名单（getAnnContent 需要 level=55）");
     const text = plain(content);
@@ -138,7 +154,6 @@ export function parseAnnouncements(list, contents, expectedWindow) {
       : /本祈愿属于「角色活动祈愿」/.test(text) ? 301 : null;
     if (!type) fail("无法从正文识别角色活动祈愿类型，禁止按公告顺序猜测");
     if (expectedWindow) {
-      if (announcement.end_time?.slice(0, 10) !== expectedWindow.to.slice(0, 10)) fail(`公告结束日期与目标窗口 ${expectedWindow.to.slice(0, 10)} 不符`);
       const version = text.match(/(\d+\.\d+)版本更新后/)?.[1];
       if (version && version !== expectedWindow.version) fail(`公告版本 ${version} 与目标版本 ${expectedWindow.version} 不符`);
     }
@@ -166,7 +181,11 @@ export function parseAnnouncements(list, contents, expectedWindow) {
     pools.push({ type, name: title.match(/「([^」]+)」/)?.[1], orange, purple });
   }
   // 集录祈愿不在必需之列：它隔多期才开一次，没有公告就不生成 500 记录。
-  if (![301, 400, 302].every((type) => pools.some((p) => p.type === type))) throw new Error("官方公告缺少完整的角色双池/武器池，停止更新");
+  const missing = [301, 400, 302].filter((type) => !pools.some((p) => p.type === type));
+  if (missing.length) {
+    const dates = otherDates.size ? `公告结束日期 ${[...otherDates].join("、")} 与目标窗口 ${endDate} 不符，` : "";
+    throw new Error(`${dates}官方公告缺少完整的角色双池/武器池（缺少 ${missing.join("、")}），停止更新`);
+  }
   return pools;
 }
 
