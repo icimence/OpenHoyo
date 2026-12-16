@@ -119,12 +119,15 @@ html[data-platform="android"] .nav {
   padding-top: var(--safe-top, env(safe-area-inset-top));
   padding-bottom: var(--safe-bottom, env(safe-area-inset-bottom));
   transform: translateX(-100%);
-  transition: transform 0.22s ease;
-  box-shadow: 4px 0 24px rgba(0, 0, 0, 0.35);
+  visibility: hidden;
+  transition: transform 0.22s ease, visibility 0s 0.22s;
 }
 
 html[data-platform="android"] body.drawer-open .nav {
   transform: none;
+  visibility: visible;
+  transition-delay: 0s;
+  box-shadow: 4px 0 24px rgba(0, 0, 0, 0.35);
 }
 
 .nav-scrim {
