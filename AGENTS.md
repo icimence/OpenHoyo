@@ -46,17 +46,17 @@ authkey、设备指纹原文。
 
 ## 其他强制约定
 
-- **更新分发体系**（对齐 BetterGI 的多渠道模型）：
-  - 版本检查主源 = CNB `openhoyo/openhoyo-release` 最新 Release 的 `notice.json` 附件，
-    GitHub 同名附件为备用；前端按 deviceId 哈希 %10 < gray 门控
-  - 安装包国内下载源 = CNB（`openhoyo/openhoyo-release` 仓库 release 资产，免费）；
-    客户端按 CNB → GitHub 读取 `latest.json`，各源指向自己的安装包，均保留 minisign 签名
-  - 发版、调灰度、修订说明统一使用 `scripts/publish-update.py`，仅同步 CNB 和 GitHub。
-    v0.2.6 后停用 OSS，发布工作流和新客户端均不再访问它
+- **更新分发采用 CNB 主源和 GitHub 备用源**，详见 [更新分发](docs/update-distribution.md)。
+  - 客户端先读取 CNB `openhoyo/openhoyo-release` 最新 Release 的 `notice.json` 和
+    `latest.json`，失败时回退到 GitHub 的同名附件。各源指向自己的安装包，均保留
+    minisign 签名。前端按 `deviceId 哈希 % 10 < gray` 判断是否提示更新。
+  - 发版、调灰度、修订说明统一使用 `scripts/publish-update.py` 同步这两个源。
+    自 v0.2.7 起停用 OSS，发布工作流和新客户端均不再访问它。
   - CNB 版本先暂存附件，全部元数据校验通过后才切换 latest；灰度与说明工作流同发版串行，
     更新历史版本说明不得覆盖当前最新版本的清单
-  - 版本日/半池切换自动发布初始灰度为 10（100%），
-    手动发版默认 0；由 `update-gray.yml`（workflow_dispatch）调整，出问题调回 0 熔断
+  - `version-release.yml` 自动补齐当期缺失的卡池，数据已齐时跳过。自动发布初始灰度为
+    10（100%）。手动运行 `release.yml` 时 `initial_gray` 默认为 0，可选 0 到 10。
+    发版后通过 `update-gray.yml` 调整，出问题调回 0 熔断。
   - 完整性由 minisign 签名保证（私钥仅在 GitHub Secrets），任一分发渠道被篡改均验签失败
   - **更新说明的唯一编写处是根目录 `CHANGELOG.md`**：发版前为本次版本
     编写 `## vX.Y.Z` 段落并推送；自动卡池发布由 `compose-release-notes.mjs --record`
