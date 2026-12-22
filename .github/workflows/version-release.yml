@@ -1,28 +1,26 @@
-# 版本日自动发布流水线
-#
-# 触发时机（上海时间）：每天 04:30 自检，命中以下任一情形才执行：
-#   1. 版本日（周三）：新版本上线，注入上半卡池数据 + 新角色图标
-#   2. 半池切换日（周二）：下半卡池开放，注入下半数据
-# 流程：生成元数据（时间=纯算术，UP=官方公告）→ 增量拉图标 → 校验 → 提交 → 发版
-# 用户早上 7 点醒来前，新版本已可用。
-#
-# 手动兜底：workflow_dispatch 可强制执行（force=true 跳过日期判定）；
-#           推 v* 标签或手动运行 release.yml 依然有效。
+# 在上海时间 04:30 提前准备版本日/半池切换日的新池，06:17、11:17、18:17 复查。
+# 定时任务漏跑或官方数据暂未齐全时，后续检查仍可补齐当期，已有完整数据则跳过。
+# 生成元数据（时间=算术，UP=官方公告）→ 增量拉图标 → 校验 → 提交 → 发版
 name: Version Release
 
 on:
   schedule:
-    # 每天 20:30 UTC = 上海 04:30
     - cron: "30 20 * * *"
+    - cron: "17 3,10,22 * * *"
   workflow_dispatch:
     inputs:
       force:
-        description: "跳过版本日判定强制执行"
+        description: "强制重新同步目标卡池并发布"
         type: boolean
         default: false
 
 permissions:
   contents: write
+
+# 串行执行，排队的定时任务重新读取分支，避免同一期重复发版。
+concurrency:
+  group: version-release-${{ github.ref }}
+  cancel-in-progress: false
 
 jobs:
   check:
@@ -32,41 +30,19 @@ jobs:
       app_version: ${{ steps.check.outputs.app_version }}
       game_version: ${{ steps.check.outputs.game_version }}
       game_phase: ${{ steps.check.outputs.game_phase }}
+      gacha_from: ${{ steps.check.outputs.gacha_from }}
     steps:
       - uses: actions/checkout@v7
-
-      - name: Check version day or half-switch day
+        with:
+          ref: ${{ github.ref }}
+      - name: Check for missing banners
         id: check
+        env:
+          SCHEDULE: ${{ github.event.schedule }}
         run: |
-          node -e "
-            import('./scripts/version-table.mjs').then(({ VERSIONS, structFor, futureVersions }) => {
-              const today = new Date(Date.now() + 8 * 3600 * 1000).toISOString().slice(0, 10);
-              const fs = require('node:fs');
-              const force = '${{ github.event.inputs.force }}' === 'true';
-
-              const futures = futureVersions(today, 3);
-              const all = [...VERSIONS, ...futures];
-              const idx = all.reduce((acc, v, i) => (v.date <= today ? i : acc), 0);
-              const ver = all[idx];
-              const { firstHalfDays } = structFor(ver.version);
-              const addDays = (d, n) => new Date(new Date(d + 'T00:00:00Z').getTime() + n * 86400000).toISOString().slice(0, 10);
-              const halfSwitch = addDays(ver.date, firstHalfDays);
-              const isVerDay = all.some(v => v.date === today);
-              const isHalfDay = today === halfSwitch;
-              console.log('today:', today, '| 活跃版本:', ver.version, '| 切换日:', halfSwitch, '| 版本日:', isVerDay, '| 半池日:', isHalfDay);
-
-              if (!force && !isVerDay && !isHalfDay) {
-                console.log('非版本日/切换日，跳过');
-                fs.appendFileSync(process.env.GITHUB_OUTPUT, 'should_run=false\n');
-                process.exit(0);
-              }
-              const bump = (require('./package.json').version.split('.').map((v, i) => (i === 2 ? Number(v) + 1 : v))).join('.');
-              fs.appendFileSync(process.env.GITHUB_OUTPUT, 'should_run=true\n');
-              fs.appendFileSync(process.env.GITHUB_OUTPUT, 'app_version=' + bump + '\n');
-              fs.appendFileSync(process.env.GITHUB_OUTPUT, 'game_version=' + ver.version + '\n');
-              fs.appendFileSync(process.env.GITHUB_OUTPUT, 'game_phase=' + (today >= halfSwitch ? 'second' : 'first') + '\n');
-            });
-          "
+          echo "Schedule (UTC): ${SCHEDULE:-manual}"
+          TZ=Asia/Shanghai date '+Check time (Shanghai): %F %T'
+          node scripts/check-gacha-release.mjs ${{ inputs.force && '--force' || '' }}
 
   build-data:
     needs: check
@@ -74,6 +50,8 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.ref }}
 
       - uses: actions/setup-node@v7
         with:
@@ -85,6 +63,8 @@ jobs:
         run: node scripts/sync-item-catalog.mjs
 
       - name: Generate gacha events (时间=算术, UP=官方公告)
+        env:
+          GACHA_FROM: ${{ needs.check.outputs.gacha_from }}
         run: node scripts/gen-gacha-events.mjs
 
       - name: Sync icons

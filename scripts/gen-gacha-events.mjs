@@ -9,11 +9,11 @@
 //
 // 1.x 版本结构特殊（空窗/15:59 切换），整体原样保留不参与算术。
 // 运行：node scripts/gen-gacha-events.mjs
-// 由 .github/workflows/version-release.yml 在版本日与半池切换日（上海 04:30）调用
+// 由 .github/workflows/version-release.yml 在版本日、半池切换日或检测到当期数据缺失时调用
 import { readFileSync, writeFileSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
-import { VERSIONS, windowsFor, futureVersions } from "./version-table.mjs";
+import { VERSIONS, windowsFor, futureVersions, gachaWindow, localToIso } from "./version-table.mjs";
 import { fetchAnnouncements } from "./official-gacha.mjs";
 import { resolveAnnouncedItems } from "./official-items.mjs";
 
@@ -22,47 +22,17 @@ const DATA = join(root, "src-tauri", "src", "data");
 const eventsPath = join(DATA, "gacha_events.json");
 const namesPath = join(DATA, "item_names.json");
 
-// 上海时间
-const nowLocal = new Date(Date.now() + 8 * 3600 * 1000)
-  .toISOString()
-  .replace("T", " ")
-  .slice(0, 19);
-const today = nowLocal.slice(0, 10);
-
-// ---------------------------------------------------------------------------
-// 版本窗口
-// ---------------------------------------------------------------------------
-
-const futures = futureVersions(today, 2);
-const allVersions = [...VERSIONS, ...futures];
-const activeIdx = (() => {
-  for (let i = allVersions.length - 1; i >= 0; i--) {
-    if (allVersions[i].date <= today) return i;
-  }
-  return 0;
-})();
-
-const localToIso = (local) => local.replace(" ", "T") + "+08:00";
+const now = Date.now();
+const target = gachaWindow(now, { prepare: true });
+if (!target) throw new Error("当前处于版本间的祈愿空窗期");
+if (process.env.GACHA_FROM && process.env.GACHA_FROM !== target.from) {
+  throw new Error(`检查后卡池已切换：${process.env.GACHA_FROM} → ${target.from}，请重新运行`);
+}
+const allVersions = [...VERSIONS, ...futureVersions(target.from.slice(0, 10), 1)];
+const activeIdx = allVersions.findIndex((entry) => entry.version === target.version);
 
 function windowsOf(idx) {
   return windowsFor(allVersions[idx], allVersions[idx + 1]?.date);
-}
-
-/**
- * 在线公告的挂载目标（纯算术，不用公告时间）：
- * 今天恰为某窗口开池日 → 该窗口（覆盖版本日 04:30 与半池切换日 04:30 两个触发场景）；
- * 否则 → 今天所在的窗口。
- */
-function targetWindow() {
-  const idx = activeIdx;
-  const w = windowsOf(idx);
-  const next = windowsOf(Math.min(idx + 1, allVersions.length - 1));
-  if (w.firstHalf.from.slice(0, 10) === today) return { idx, half: "firstHalf", win: w.firstHalf };
-  if (w.secondHalf.from.slice(0, 10) === today) return { idx, half: "secondHalf", win: w.secondHalf };
-  if (next.firstHalf.from.slice(0, 10) === today) return { idx: idx + 1, half: "firstHalf", win: next.firstHalf };
-  if (nowLocal >= w.secondHalf.from) return { idx, half: "secondHalf", win: w.secondHalf };
-  if (nowLocal >= w.firstHalf.from) return { idx, half: "firstHalf", win: w.firstHalf };
-  return { idx: idx + 1, half: "firstHalf", win: next.firstHalf };
 }
 
 // ---------------------------------------------------------------------------
@@ -83,11 +53,10 @@ const metadata = JSON.parse(readFileSync(join(DATA, "item_meta.json"), "utf8"));
 // 生成
 // ---------------------------------------------------------------------------
 
-const target = targetWindow();
-const announcements = await fetchAnnouncements({ ...target.win, version: allVersions[target.idx].version });
+const announcements = await fetchAnnouncements(target);
 console.log(`官方公告正文解析成功：${announcements.length} 条卡池公告（五星、四星完整名单）`);
 console.log(
-  `挂载目标：${allVersions[target.idx].version} ${target.half}（${target.win.from} ~ ${target.win.to}）`,
+  `挂载目标：${target.version} ${target.half}（${target.from} ~ ${target.to}）`,
 );
 
 const out = [];
@@ -110,7 +79,7 @@ for (let idx = 0; idx <= activeIdx; idx++) {
   const w = windowsOf(idx);
   for (const half of ["firstHalf", "secondHalf"]) {
     const win = w[half];
-    const isTarget = idx === target.idx && half === target.half;
+    const isTarget = idx === activeIdx && half === target.half;
 
     const plan = isTarget
       ? announcements
@@ -163,15 +132,10 @@ out.sort((a, b) => (a.From === b.From ? a.Type - b.Type : a.From < b.From ? -1 :
 // 校验
 // ---------------------------------------------------------------------------
 if (out.length < 250) throw new Error(`事件数异常: ${out.length}`);
-const activeWin = windowsOf(activeIdx);
-// 04:30 版本日运行时新池尚未到 06:00，仍应允许生成当天新池。
-if (!(today >= activeWin.firstHalf.from.slice(0, 10) && nowLocal <= activeWin.secondHalf.to)) {
-  throw new Error(`活跃窗口未覆盖当前时间`);
-}
 // 挂载目标窗口必须有公告名单
 const targetRecords = out.filter(
-  (e) => e.Version === allVersions[target.idx].version &&
-    e.From === localToIso(target.win.from),
+  (e) => e.Version === target.version &&
+    e.From === localToIso(target.from),
 );
 if (targetRecords.length === 0) throw new Error("挂载目标窗口无任何记录");
 
@@ -206,9 +170,9 @@ if (badWeapons.length > 0) {
 
 writeFileSync(eventsPath, JSON.stringify(out, null, 1));
 console.log(
-  `✓ 生成完成：共 ${out.length} 期（公告 ${fromApi}，历史沿用 ${fromHistory}，1.x 原样 ${keptEarly}），今日 ${today}`,
+  `✓ 生成完成：共 ${out.length} 期（公告 ${fromApi}，历史沿用 ${fromHistory}，1.x 原样 ${keptEarly}）`,
 );
-for (const e of out.filter((x) => x.Version === allVersions[target.idx].version && x.From === localToIso(target.win.from))) {
+for (const e of targetRecords) {
   const names2 = e.UpOrangeList.map((id) => historicalNames[id]);
   const purple = e.UpPurpleList.map((id) => historicalNames[id]);
   console.log(`   T${e.Type} 「${e.Name}」 ${e.From.slice(0, 16)} ~ ${e.To.slice(5, 16)} 五星:${names2.join(",")} 四星:${purple.join(",")}`);

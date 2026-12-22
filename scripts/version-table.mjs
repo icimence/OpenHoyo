@@ -151,9 +151,20 @@ export function isVersionDay(today) {
 
 /** 今天所在的活跃版本（历史表最后一个 date <= today 的版本 + 外推） */
 export function activeVersion(today) {
-  const d = parseDate(today);
-  for (let i = VERSIONS.length - 1; i >= 0; i--) {
-    if (parseDate(VERSIONS[i].date) <= d) return VERSIONS[i];
-  }
-  return VERSIONS[0];
+  return [...VERSIONS, ...futureVersions(today, 1)].findLast((v) => v.date <= today) ?? VERSIONS[0];
+}
+
+export const localToIso = (local) => local.replace(" ", "T") + "+08:00";
+
+/** 发布任务在切换日提前准备新池，客户端严格按开关池时刻显示。 */
+export function gachaWindow(now = Date.now(), { prepare = false } = {}) {
+  const local = new Date(now + 8 * 3600_000).toISOString().slice(0, 19).replace("T", " ");
+  const today = local.slice(0, 10);
+  const entry = activeVersion(today);
+  const windows = windowsFor(entry, VERSIONS.find((v) => v.date > today)?.date);
+  const half = (prepare ? today >= windows.secondHalf.from.slice(0, 10) : local >= windows.secondHalf.from)
+    ? "secondHalf" : "firstHalf";
+  const win = windows[half];
+  if ((!prepare && local < win.from) || local > win.to) return null;
+  return { version: entry.version, half, ...win };
 }
