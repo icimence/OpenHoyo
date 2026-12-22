@@ -26,6 +26,10 @@
         flex-direction: column;
         overflow: hidden;
       }
+      /* 等 initPlatform 选定布局再显示导航，避免安卓首帧先画出桌面侧栏再滑走。 */
+      html:not([data-platform]) .nav {
+        display: none;
+      }
       .titlebar {
         height: 40px;
         flex-shrink: 0;
