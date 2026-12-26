@@ -541,7 +541,7 @@ mod tests {
         assert_eq!(values(&request, "x-rpc-device_id"), ["other-device"]);
         assert_eq!(values(&request, "x-rpc-client_type"), ["2"]);
         let request = assemble(RequestSpec::post(url, Profile::XRpc2, serde_json::json!({})));
-        assert_eq!(values(&request, "x-rpc-device_id"), [devices.id36.clone()]);
+        assert_eq!(values(&request, "x-rpc-device_id"), std::slice::from_ref(&devices.id36));
         assert_eq!(values(&request, "x-rpc-sdk_version"), ["2.16.0"]);
     }
 

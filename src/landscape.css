@@ -1,0 +1,39 @@
+.fd-landscape {
+  --mist: #e4edff;
+  --sky: #98baf3;
+  --haze: #fbe5dc;
+  --snow: #f5faff;
+  --far: #c2cce8;
+  --ridge: #98b1e1;
+  --castle: #6884bc;
+  --deep: #486da8;
+  position: relative;
+  background: var(--mist);
+  overflow: hidden;
+  isolation: isolate;
+}
+[data-theme="dark"] .fd-landscape {
+  --mist: #1d2d4a;
+  --sky: #243b78;
+  --haze: #978aba;
+  --snow: #a1b8e6;
+  --far: #7788c3;
+  --ridge: #48659b;
+  --castle: #2f4575;
+  --deep: #21365f;
+}
+.fd-sky {
+  position: absolute;
+  inset: 0 0 0 auto;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  z-index: -1;
+}
+@media (max-width: 767px) {
+  .fd-sky {
+    width: 125%;
+    height: 100%;
+    mask-image: linear-gradient(90deg, transparent 0%, transparent 46%, #000 95%);
+  }
+}

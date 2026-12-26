@@ -597,12 +597,18 @@ pub fn init_tables(conn: &rusqlite::Connection) -> rusqlite::Result<()> {
         .iter()
         .any(|name| name == "timezone");
     if !has_timezone {
-        let tx = conn.unchecked_transaction()?;
-        tx.execute_batch(
+        // 启动时由全库事务保护，独立初始化（导入工具和测试）仍保持原子性。
+        let tx = conn
+            .is_autocommit()
+            .then(|| conn.unchecked_transaction())
+            .transpose()?;
+        conn.execute_batch(
             "ALTER TABLE gacha_items ADD COLUMN timezone INTEGER NOT NULL DEFAULT 8;
             UPDATE gacha_items SET timezone = 0 WHERE item_id <> ''; ",
         )?;
-        tx.commit()?;
+        if let Some(tx) = tx {
+            tx.commit()?;
+        }
     }
     Ok(())
 }

@@ -1,0 +1,275 @@
+/* 移动端同屏比较。所有操作仍有完整触控高度，数据列独立排版。 */
+.mob-bar[data-destination="gachalog"] {
+  gap: 8px;
+  min-height: calc(50px + var(--safe-top));
+  padding-right: 6px;
+}
+.mob-bar[data-destination="gachalog"] h1 {
+  flex: none;
+  font-size: 18px;
+}
+#mobile-wish-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex: 1;
+  min-width: 0;
+}
+#mobile-wish-actions > button,
+#mobile-wish-actions button[aria-haspopup="menu"] {
+  width: 48px;
+  height: 48px;
+  background: transparent;
+  border: none;
+  padding: 0;
+  color: var(--foreground);
+}
+#mobile-wish-actions .fd-picker {
+  width: fit-content;
+  flex: 0 1 154px;
+  min-width: 0;
+  margin-right: auto;
+}
+#mobile-wish-actions .fd-picker-btn {
+  border: 0;
+  background-color: transparent;
+  gap: 2px;
+  padding: 0 4px;
+  color: var(--muted-foreground);
+  font-size: 12px;
+}
+#mobile-wish-actions .ga-uid {
+  color: var(--muted-foreground);
+  font-size: 12px;
+  margin-right: auto;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+}
+.mob-shell [data-page="gachalog"] .fd-page {
+  padding: 0 12px 18px;
+  gap: 8px;
+}
+.mob-shell .ga-sections > div:first-child {
+  position: sticky;
+  top: 0;
+  z-index: 4;
+  background: var(--canvas);
+}
+.mob-shell .ga-sections > div:first-child [role="tablist"] {
+  gap: 0;
+  min-width: 100%;
+  justify-content: space-between;
+}
+.mob-shell [data-page="gachalog"] .ga-sections > div:first-child [role="tab"] {
+  padding-inline: 7px;
+  font-size: 13px;
+}
+.mob-shell .ga-sections > [role="tabpanel"] {
+  margin-top: 9px;
+}
+.gc-overview {
+  display: grid;
+  gap: 8px;
+}
+.gc-overview > .fd-card {
+  gap: 0;
+  padding: 0 13px;
+  border-radius: 14px;
+  box-shadow: 0 1px 3px rgb(30 49 93 / 0.03);
+}
+.gc-overview small,
+.gc-dates,
+.gc-labels {
+  font-size: 11.5px;
+  color: var(--muted-foreground);
+  font-weight: 450;
+  line-height: 1.45;
+}
+.gc-overview h2 {
+  font-size: 15px;
+}
+.gc-sums {
+  display: grid;
+  grid-template-columns: 1.2fr 1fr 1fr 1fr;
+  padding-block: 9px;
+  border-bottom: 1px solid var(--border);
+}
+.gc-sums > div {
+  display: grid;
+  gap: 2px;
+  align-content: center;
+}
+.gc-sums > div:not(:first-child) {
+  padding-left: 16%;
+  border-left: 1px solid var(--border);
+}
+.gc-sums b {
+  font-size: 19px;
+  font-weight: 680;
+  line-height: 1.18;
+}
+.gc-sums > div:nth-child(2) b {
+  color: var(--warning);
+}
+.gc-sums > div:nth-child(3) b {
+  color: var(--purple);
+}
+.gc-sums > div:nth-child(4) b {
+  color: var(--primary);
+}
+.gc-overview .gc-line {
+  display: grid;
+  grid-template-columns: minmax(99px, 1.46fr) minmax(46px, 1fr) minmax(44px, 0.9fr) minmax(56px, 1fr) 12px;
+  width: 100%;
+  gap: clamp(6px, 2.4vw, 14px);
+  align-items: center;
+  line-height: 1.4;
+  padding: 5px 0;
+  text-align: right;
+  border-radius: 7px;
+}
+.gc-overview .gc-line > :first-child {
+  text-align: left;
+}
+.gc-overview .gc-line > :nth-child(2),
+.gc-overview .gc-line > :nth-child(3) {
+  text-align: center;
+}
+.gc-overview .gc-labels {
+  padding: 8px 0 2px;
+}
+.gc-overview button.gc-line {
+  min-height: 48px;
+}
+.gc-overview .gc-line > span {
+  min-width: 0;
+  white-space: nowrap;
+}
+.gc-line b {
+  font-size: 14px;
+}
+.gc-name,
+.gc-mean {
+  display: grid;
+  gap: 2px;
+}
+.gc-name b span {
+  font-size: 12px;
+  font-weight: 500;
+}
+.gc-pity {
+  display: grid;
+  gap: 5px;
+}
+.gc-pity .fd-meter {
+  height: 4px;
+}
+.gc-mean small,
+.gc-name small {
+  font-size: 11px;
+}
+.gc-pool + .gc-pool {
+  border-top: 1px solid var(--border);
+}
+.gc-pool:last-child {
+  margin-bottom: 3px;
+}
+.gc-dates,
+.gc-breakdown,
+.gc-heading {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  align-items: center;
+  justify-content: space-between;
+}
+.gc-dates {
+  padding-block: 3px 7px;
+}
+.gc-breakdown {
+  border-radius: 8px;
+  background: var(--canvas);
+  padding: 8px 10px;
+  font-size: 12px;
+}
+.gc-breakdown > div {
+  display: grid;
+  gap: 1px;
+}
+.gc-extra > .gc-breakdown {
+  margin-block: 4px;
+}
+.gc-overview .gc-warning {
+  color: var(--warning);
+  display: block;
+  padding: 5px 0;
+}
+.gc-heading {
+  min-height: 42px;
+}
+.gc-heading h2 small {
+  margin-left: 4px;
+}
+.gc-recent .orange-scroll {
+  padding-bottom: 11px;
+}
+.gc-recent .gc-heading h2 {
+  font-size: 14px;
+}
+.gc-recent .gc-heading label {
+  font-size: 12px;
+  color: var(--muted-foreground);
+}
+.gc-recent .gc-heading:has([role="switch"]) {
+  min-height: 48px;
+}
+.gc-recent .orange-flat {
+  grid-template-columns: repeat(auto-fill, minmax(48px, 1fr));
+  gap: 8px 6px;
+}
+.gc-recent .flat-count {
+  font-size: 13px;
+}
+@media (max-width: 360px) {
+  .gc-recent .orange-flat {
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+  }
+  .mob-shell [data-page="gachalog"] .fd-page {
+    padding-inline: 8px;
+  }
+  .gc-overview > .fd-card {
+    padding-inline: 9px;
+  }
+  .gc-overview .gc-line {
+    gap: 5px;
+  }
+  .gc-name small,
+  .gc-mean small {
+    font-size: 10.5px;
+  }
+  .gc-sums > div:not(:first-child) {
+    padding-left: 10%;
+  }
+  .gc-sums b {
+    font-size: 17px;
+  }
+}
+@media (min-width: 600px) {
+  .gc-overview > .fd-card {
+    padding-inline: 18px;
+  }
+  .gc-overview .gc-line {
+    grid-template-columns: 1.25fr 1fr 1fr 1fr 16px;
+    gap: 20px;
+  }
+}
+@media (min-width: 960px) {
+  .gc-overview {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: start;
+  }
+  .gc-overview .gc-line {
+    gap: 12px;
+  }
+}

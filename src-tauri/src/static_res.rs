@@ -29,6 +29,7 @@ const STATIC_DIR: &str = "static";
 const META_ENABLED: &str = "static_cache_enabled";
 const META_GUIDE_STEP: &str = "guide_step";
 const META_PENDING_CLEANUP: &str = "data_folder_pending_cleanup";
+const META_MOVE_VERSION: &str = "data_folder_move_version";
 /// 引导完成后的步骤值（欢迎/数据文件夹/图像资源/下载/完成 = 0..4）
 pub const GUIDE_COMPLETED: i64 = 4;
 
@@ -51,27 +52,23 @@ struct Pointer {
     dir: String,
 }
 
-/// 启动时解析实际数据目录：指针有效则用之，否则回退默认目录
-pub fn resolve_data_dir(default_dir: &Path) -> PathBuf {
+/// 只有从未配置自定义目录时才使用默认位置。不能在磁盘断开时创建一个空库。
+pub(crate) fn resolve_data_dir(default_dir: &Path) -> ApiResult<PathBuf> {
     let pointer = default_dir.join(POINTER_FILE);
-    let Ok(raw) = std::fs::read_to_string(&pointer) else {
-        return default_dir.to_path_buf();
+    let raw = match std::fs::read_to_string(&pointer) {
+        Ok(raw) => raw,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound && !pointer.is_symlink() => {
+            return Ok(default_dir.to_path_buf());
+        }
+        Err(_) => return Err(ApiError::retcode(-61, "无法读取数据位置配置，请检查 data_location.json 的读取权限。")),
     };
-    match serde_json::from_str::<Pointer>(&raw) {
-        Ok(p) => {
-            let dir = PathBuf::from(&p.dir);
-            if std::fs::create_dir_all(&dir).is_ok() && dir.join(DB_FILE).exists() {
-                dir
-            } else {
-                log::warn!("[datafolder] 自定义数据目录不可用，回退默认目录");
-                default_dir.to_path_buf()
-            }
-        }
-        Err(e) => {
-            log::warn!("[datafolder] data_location.json 解析失败，回退默认目录: {e}");
-            default_dir.to_path_buf()
-        }
+    let p: Pointer = serde_json::from_str(&raw)
+        .map_err(|_| ApiError::retcode(-61, "数据位置配置损坏，请恢复原来的 data_location.json 后重试。"))?;
+    let dir = PathBuf::from(p.dir);
+    if !dir.is_absolute() || !dir.join(DB_FILE).is_file() {
+        return Err(ApiError::retcode(-62, "找不到自定义目录中的 users.db。请接回原磁盘或恢复原目录后重试。"));
     }
+    Ok(dir)
 }
 
 /// 上次迁移后遗留的旧目录数据：新库已就绪，删除旧库与旧缓存（只删本应用写入的文件，不删目录本身）
@@ -79,6 +76,11 @@ pub fn cleanup_after_move(conn: &rusqlite::Connection, current: &Path) {
     let Some(old) = store::meta_get(conn, META_PENDING_CLEANUP) else {
         return;
     };
+    // 升级不能执行旧版遗留的清理任务。只有在本版本中明确迁移并重启才清理。
+    if store::meta_get(conn, META_MOVE_VERSION).as_deref() != Some(env!("CARGO_PKG_VERSION")) {
+        log::info!("[datafolder] 保留旧版本迁移前的数据与图片");
+        return;
+    }
     let old = PathBuf::from(old);
     if !same_path(&old, current) {
         for name in [DB_FILE, "users.db-wal", "users.db-shm"] {
@@ -87,7 +89,7 @@ pub fn cleanup_after_move(conn: &rusqlite::Connection, current: &Path) {
         let _ = std::fs::remove_dir_all(old.join(STATIC_DIR));
         log::info!("[datafolder] 已清理迁移前的旧数据");
     }
-    let _ = conn.execute("DELETE FROM meta WHERE key = ?1", [META_PENDING_CLEANUP]);
+    let _ = conn.execute("DELETE FROM meta WHERE key IN (?1, ?2)", [META_PENDING_CLEANUP, META_MOVE_VERSION]);
 }
 
 fn same_path(a: &Path, b: &Path) -> bool {
@@ -277,7 +279,7 @@ fn not_found() -> Response<Vec<u8>> {
 
 /// 路径格式（前端 convertFileSrc 整体编码）：`u/<官方图片 URL>` 或 `wiki/<物品名>`
 pub async fn handle_protocol(app: AppHandle, request: Request<Vec<u8>>) -> Response<Vec<u8>> {
-    let res = app.state::<StaticRes>();
+    let Some(res) = app.try_state::<StaticRes>() else { return not_found() };
     let raw = request.uri().path().trim_start_matches('/');
     let decoded = percent_encoding::percent_decode_str(raw).decode_utf8_lossy().to_string();
 
@@ -929,6 +931,7 @@ pub fn data_folder_set(state: State<'_, AppState>, res: State<'_, StaticRes>, pa
     let new_conn = rusqlite::Connection::open(&dest_db)
         .map_err(|e| ApiError::retcode(-48, format!("新数据库无法打开: {e}")))?;
     store::meta_set(&new_conn, META_PENDING_CLEANUP, &res.data_dir.to_string_lossy());
+    store::meta_set(&new_conn, META_MOVE_VERSION, env!("CARGO_PKG_VERSION"));
     drop(new_conn);
 
     let src_static = res.static_dir();

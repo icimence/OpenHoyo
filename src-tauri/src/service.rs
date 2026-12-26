@@ -231,10 +231,14 @@ pub async fn initialize_user(state: &AppState, rec: &mut UserRecord, fresh: bool
 
 /// 会话凭证是否需要用 SToken 重换：调用方强制、缺失，或距上次换取超过 1 天
 fn session_tokens_due(rec: &UserRecord, force: bool) -> bool {
+    session_tokens_due_at(rec, force, now_ms())
+}
+
+fn session_tokens_due_at(rec: &UserRecord, force: bool, now: i64) -> bool {
     force
         || rec.ltoken.is_none()
         || rec.cookie_token.is_none()
-        || now_ms() - rec.cookie_token_updated_at > COOKIE_TOKEN_TTL_MS
+        || now - rec.cookie_token_updated_at > COOKIE_TOKEN_TTL_MS
 }
 
 /// 用 SToken 重换会话凭证。
@@ -501,11 +505,12 @@ mod tests {
     #[test]
     fn session_tokens_refresh_by_force_absence_or_age() {
         let now = now_ms();
-        assert!(session_tokens_due(&record(true, true, now), true));
-        assert!(!session_tokens_due(&record(true, true, now - COOKIE_TOKEN_TTL_MS), false));
-        assert!(session_tokens_due(&record(true, true, now - COOKIE_TOKEN_TTL_MS - 1), false));
-        assert!(session_tokens_due(&record(false, true, now), false));
-        assert!(session_tokens_due(&record(true, false, now), false));
+        assert!(session_tokens_due_at(&record(true, true, now), true, now));
+        let cutoff = now - COOKIE_TOKEN_TTL_MS;
+        assert!(!session_tokens_due_at(&record(true, true, cutoff), false, now));
+        assert!(session_tokens_due_at(&record(true, true, cutoff - 1), false, now));
+        assert!(session_tokens_due_at(&record(false, true, now), false, now));
+        assert!(session_tokens_due_at(&record(true, false, now), false, now));
     }
 
     /// 「登录失效」类返回码才触发重换，参数错误、风控等不触发

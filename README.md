@@ -2,7 +2,7 @@
 
 <img src="public/app-icon.png" alt="霜舞工具箱应用图标" width="128" />
 
-基于 Tauri 2 的原神工具箱，参考 [Snap Hutao Remastered](https://github.com/SnapHutaoRemasteringProject/Snap.Hutao.Remastered) 的本地功能与交互。项目供学习与交流。
+基于 Tauri 2、React 和 [beUI](https://beui.dev/) 的原神工具箱，参考 [Snap Hutao Remastered](https://github.com/SnapHutaoRemasteringProject/Snap.Hutao.Remastered) 的本地功能与交互。项目供学习与交流。
 
 ## 已实现的功能
 
@@ -13,13 +13,17 @@
 - 资源提醒：树脂与洞天宝钱支持多个自定义数值节点、分类和节点独立开关；探索派遣支持全部完成提醒，设置按账号与角色保存
 - 设置、反馈中心、自动更新
 
-全球祈愿统计、颂愿和胡桃云不在复刻范围内。侧边栏中的部分入口仍为占位。
+桌面端保留游戏导航图标，可用 **Ctrl+B** 收起或展开侧栏。手机底部可直接切换主页、祈愿、便笺、角色和挑战，在挑战页切换三种玩法。账号与设置在顶栏。进入「设置 → 常规」可切换主题和减少动态效果。
+
+「祈愿记录 → 分析」可查看每月抽数、各卡池占比与五星分布。点日历中的一天或两个日期可筛选逐抽明细，角色与武器页可切换图鉴和数量占比。所有图表使用本地归档，按 UTC+8 汇总。全球祈愿统计、颂愿和胡桃云不在复刻范围内，养成计划仍是占位入口。
+
+**升级请保留原有安装和应用数据。** 新界面沿用原目录与存档。使用自定义目录时，如果原磁盘暂时断开，接回后选择「重新检查」。具体保护与测试方法见[界面与升级验证](docs/ui-and-upgrade.md)。
 
 资源提醒位于「设置 → 提醒」，实时便笺页面也有快捷入口。Windows 在应用运行期间发送系统通知，最小化或切换页面不影响提醒，关闭应用后停止；不注册 Windows 系统定时任务。安卓会提前安排本地系统通知，需允许通知权限，省电限制可能造成延迟。提醒依据最近一次同步的数据，运行期间每 8 分钟同步；在游戏中消耗资源或领取奖励后，返回应用同步可更新预计提醒时间。
 
 ## 开发与验证
 
-需要 Node.js、Rust 工具链和 Windows WebView2。
+建议使用 Node.js 22.15 或更高版本、Rust 工具链和 Windows WebView2。
 
 ```bash
 npm install
@@ -28,6 +32,8 @@ npm run tauri dev
 
 ```bash
 npm run build
+npm test
+npm run test:ui
 cargo test --manifest-path src-tauri/Cargo.toml --lib
 cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
 cargo fmt --manifest-path src-tauri/Cargo.toml --check
@@ -60,8 +66,10 @@ cargo test --manifest-path src-tauri/Cargo.toml --lib uigf_roundtrip_real_file -
 
 | 模块 | 职责 |
 | --- | --- |
-| `src/main.ts`、`src/ui.ts` | 导航、通用对话框与提示 |
-| `src/gacha.ts`、`src/gacha-*.ts` | 祈愿页操作、活动历史、计时和 UIGF 导入交互 |
+| `src/main.tsx`、`src/app.tsx`、`src/session.ts` | 启动、分平台导航、账号与角色状态 |
+| `src/beui/`、`src/components.tsx`、`src/ui.tsx` | beUI 源码、应用控件、通用对话框与提示 |
+| `src/gacha.tsx`、`src/gacha-*` | 存档操作、祈愿统计、分析与导入进度 |
+| `src-tauri/src/startup.rs` | 旧库检查、在原目录初始化、故障恢复 |
 | `src/*.css` | 按通用界面和功能页拆分的样式 |
 | `src-tauri/src/commands.rs` | 账号与记录的 IPC 命令 |
 | `src-tauri/src/gacha.rs`、`gacha_stats.rs`、`gacha_history.rs`、`gacha_events.rs` | 祈愿记录持久化与统计 |

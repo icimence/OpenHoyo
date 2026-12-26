@@ -44,6 +44,13 @@ function fmt(args: unknown[]): string {
     .join(" ");
 }
 
+// 错误对象有时会把完整 URL 或请求头带回前端。输出前在桥的两端统一兜底。
+function safeLine(input: string) {
+  return input
+    .replace(/((?:[a-z][a-z\d+.-]*:\/\/|\/)[^\s?#"'<>]+)\?[^\s"'<>]*/gi, "$1")
+    .replace(/(["']?\b(?:cookie|set-cookie|stoken|ltoken|cookie_token|authkey|device_fp|fingerprint|x-rpc-device_fp)\b["']?\s*[:=]\s*).*/gi, "$1[已隐藏]");
+}
+
 /**
  * 把 target 的 info/warn/error 挂接到日志文件。
  * 返回的函数等待已排队的日志全部写出（测试用）。
@@ -55,8 +62,10 @@ export function bridgeConsole(
   for (const level of LEVELS) {
     const orig = target[level].bind(target);
     target[level] = (...args: unknown[]) => {
-      orig(...args);
-      const text = fmt(args);
+      const raw = fmt(args);
+      const text = safeLine(raw);
+      if (text === raw) orig(...args);
+      else orig(text);
       if (!text.startsWith("[js] ")) forward(sink, level, text);
     };
   }

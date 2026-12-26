@@ -16,3 +16,6 @@ scripts/*.key
 
 # 安卓本地构建产物
 dist-android
+
+test-results/
+playwright-report/

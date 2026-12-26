@@ -632,15 +632,15 @@ pub async fn chronicle_list(
 /// 持有一份用户记录：凭证重换后用新记录原样重发。
 async fn fetch_periods(
     rec: UserRecord,
-    http: &reqwest::Client,
+    state: &AppState,
     salts: &crate::constants::Salts,
-    devices: &crate::http::Devices,
     uid: &str,
     region: &str,
     kind: &str,
     challenge: Option<&str>,
 ) -> ApiResult<Vec<serde_json::Value>> {
     let rec = &rec;
+    let (http, devices) = (&state.http, &state.devices);
     match kind {
         // 深境螺旋：本期(schedule 1)与上期(2)各拉一次
         "abyss" => {
@@ -714,16 +714,7 @@ pub async fn chronicle_refresh(
         user.credentials_ok,
         "[chronicle]",
         |rec| {
-            fetch_periods(
-                rec,
-                &state.http,
-                &salts,
-                &state.devices,
-                &uid,
-                &region,
-                &kind,
-                challenge.as_deref(),
-            )
+            fetch_periods(rec, &state, &salts, &uid, &region, &kind, challenge.as_deref())
         },
     )
     .await?;

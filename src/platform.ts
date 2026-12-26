@@ -1,9 +1,10 @@
-// 运行平台识别：安卓 WebView 走移动端布局（抽屉导航、底部弹层、触控尺寸），桌面保持原样
+// 运行平台识别：安卓 WebView 使用应用导航、系统边距与触控尺寸
 let mobile = false;
 
 /** MainActivity 注入的 JS 接口（仅安卓） */
 interface AndroidBridge {
   insets(): string;
+  setLightBars?(light: boolean): void;
   moveToBack(): void;
   canInstallPackages(): boolean;
   openInstallSettings(): void;
@@ -27,7 +28,19 @@ function applyInsets(): void {
     for (const side of ["top", "right", "bottom", "left"] as const) {
       root.setProperty(`--safe-${side}`, `${v[side] ?? 0}px`);
     }
+    document.documentElement.dataset.ime = (v.keyboard ?? 0) > 0 ? "open" : "closed";
     root.setProperty("--keyboard-bottom", `${v.keyboard ?? 0}px`);
+    if (v.keyboard && document.activeElement instanceof HTMLElement) {
+      const field = document.activeElement;
+      requestAnimationFrame(() => {
+        if (!field.isConnected || document.activeElement !== field) return;
+        const group = field.closest<HTMLElement>("[data-input-group]");
+        const main = field.closest("main");
+        if (group && main && group.offsetHeight + 32 <= main.clientHeight) {
+          group.scrollIntoView({ block: "nearest" });
+        } else field.scrollIntoView({ block: "nearest" });
+      });
+    }
   } catch (e) {
     console.warn(`[platform] 读取系统栏边距失败: ${String(e)}`);
   }
@@ -44,6 +57,10 @@ export function initPlatform(): void {
 
 export function isMobile(): boolean {
   return mobile;
+}
+
+export function syncSystemBars(light: boolean) {
+  bridge()?.setLightBars?.(light);
 }
 
 /** 安卓：应用退到后台（首页按返回键） */

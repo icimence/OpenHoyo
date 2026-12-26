@@ -74,7 +74,14 @@ pub fn init(conn: &Connection) -> rusqlite::Result<()> {
         );",
     )?;
     // 旧库迁移：v0.1 前的表没有 avatar 列
-    let _ = conn.execute_batch("ALTER TABLE users ADD COLUMN avatar TEXT;");
+    let has_avatar: bool = conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM pragma_table_info('users') WHERE name = 'avatar')",
+        [],
+        |row| row.get(0),
+    )?;
+    if !has_avatar {
+        conn.execute_batch("ALTER TABLE users ADD COLUMN avatar TEXT;")?;
+    }
     Ok(())
 }
 

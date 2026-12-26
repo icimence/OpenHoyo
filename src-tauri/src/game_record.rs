@@ -108,13 +108,29 @@ pub fn list_periods(
 ) -> ApiResult<Vec<serde_json::Value>> {
     let mut stmt = conn
         .prepare(
-            "SELECT data FROM game_records_scoped WHERE user_id = ?1 AND uid = ?2 AND kind = ?3 ORDER BY period_id DESC",
+            "SELECT data, period_id FROM game_records_scoped WHERE user_id = ?1 AND uid = ?2 AND kind = ?3 ORDER BY period_id DESC",
         )
         .map_err(db_err)?;
     let rows = stmt
         .query_map(rusqlite::params![user_id, uid, kind], |row| {
             let raw: String = row.get(0)?;
-            Ok(serde_json::from_str::<serde_json::Value>(&raw).unwrap_or(serde_json::Value::Null))
+            let mut view: serde_json::Value = serde_json::from_str(&raw).unwrap_or_default();
+            // 早期快照可能只有成绩。用数据库原有的期号补齐返回视图，不改写历史 JSON。
+            if let Some(record) = view.as_object_mut() {
+                let id: i64 = row.get(1)?;
+                if kind == "abyss" {
+                    record.entry("schedule_id").or_insert(id.into());
+                } else if matches!(kind, "theater" | "hard") {
+                    if let Some(schedule) = record
+                        .entry("schedule")
+                        .or_insert_with(|| serde_json::json!({}))
+                        .as_object_mut()
+                    {
+                        schedule.entry("schedule_id").or_insert(id.into());
+                    }
+                }
+            }
+            Ok(view)
         })
         .map_err(db_err)?;
     Ok(rows

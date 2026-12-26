@@ -2,7 +2,7 @@
 // 请求命中 1034/5003 时自动走 createVerification → 页内极验点选 →
 // verifyVerification 换 xrpc-challenge → 带挑战头重试原请求。
 import { api, errText, isApiError } from "./api";
-import { closeDialog, onDialogCancel, openDialog, toast } from "./ui";
+import { openDialog, toast } from "./ui";
 
 /** 风控拦截错误码（KnownReturnCode: 实时便签 账号有风险 / 暂无数据） */
 export function isRiskError(e: unknown): boolean {
@@ -47,7 +47,7 @@ function runGeetest(gt: string, challenge: string, active: () => boolean): Promi
   return new Promise((resolve) => {
     if (!active()) { resolve(null); return; }
     abandonActiveGeetest();
-    openDialog("安全验证", '<div id="geetest-div"></div><p class="hint">请完成滑块验证以继续</p>', null);
+    const dialog = openDialog("安全验证", "请完成滑块验证以继续", null, { cancelText: "取消", onCancel: () => finish(null) });
     let settled = false;
     const finish = (v: { geetest_challenge: string; geetest_validate: string } | null): void => {
       if (!settled) {
@@ -55,13 +55,12 @@ function runGeetest(gt: string, challenge: string, active: () => boolean): Promi
         if (abandonGeetest === finishAbandon) {
           abandonGeetest = null;
         }
-        closeDialog();
+        dialog.close();
         resolve(v);
       }
     };
     const finishAbandon = (): void => finish(null);
     abandonGeetest = finishAbandon;
-    onDialogCancel(() => finish(null));
 
     void ensureGtJs()
       .then(() => {

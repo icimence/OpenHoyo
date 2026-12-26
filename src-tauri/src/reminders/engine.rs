@@ -328,8 +328,10 @@ mod tests {
     }
     #[test]
     fn expedition_only_notifies_when_every_dispatched_character_finishes() {
-        let mut s = Settings::default();
-        s.expeditions = true;
+        let s = Settings {
+            expeditions: true,
+            ..Settings::default()
+        };
         let mut n = note();
         n.expeditions = vec![
             crate::daily_note::Expedition {
@@ -399,8 +401,10 @@ mod tests {
     }
     #[test]
     fn simultaneous_expedition_completions_produce_one_notification() {
-        let mut s = Settings::default();
-        s.expeditions = true;
+        let s = Settings {
+            expeditions: true,
+            ..Settings::default()
+        };
         let mut n = note();
         n.expeditions = (0..5)
             .map(|_| crate::daily_note::Expedition {

@@ -21,7 +21,7 @@ function save(db, user, uid, kind, id, value, revision = next(db)) {
   return db.prepare(statement('INSERT INTO game_records_scoped')).run(user, uid, kind, id, JSON.stringify(value), 1, revision).changes;
 }
 function list(db, user, uid, kind) {
-  return db.prepare(statement('SELECT data FROM game_records_scoped')).all(user, uid, kind).map(row => JSON.parse(row.data));
+  return db.prepare(statement('SELECT data, period_id FROM game_records_scoped')).all(user, uid, kind).map(row => JSON.parse(row.data));
 }
 function cached(db, user, uid) {
   return db.prepare(statement('SELECT data, updated_at FROM game_records_scoped')).get(user, uid, 'avatar_property', 0);

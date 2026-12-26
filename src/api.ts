@@ -1,3 +1,5 @@
+import { invoke } from "@tauri-apps/api/core";
+
 // 与 src-tauri/src/commands.rs 中的 DTO 一一对应
 export interface GameRoleDto {
   game_uid: string;
@@ -185,12 +187,8 @@ export function errText(e: unknown): string {
   return String(e);
 }
 
-const invoke = async <T>(cmd: string, args?: Record<string, unknown>): Promise<T> => {
-  const { invoke } = await import("@tauri-apps/api/core");
-  return invoke<T>(cmd, args);
-};
-
 export const api = {
+  ensureStorage: () => invoke<void>("ensure_storage"),
   homeFeed: (isOversea: boolean) => invoke<HomeFeed>("home_feed", { isOversea }),
   homeAnnouncement: (isOversea: boolean, announcementId: string) => invoke<string>("home_announcement", { isOversea, announcementId }),
   listUsers: () => invoke<UserDto[]>("list_users"),

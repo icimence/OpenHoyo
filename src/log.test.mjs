@@ -55,3 +55,18 @@ test('非字符串参数按原样格式化', async () => {
   await flush();
   assert.deepEqual(written, ['[js] boom {"code":-100} 42']);
 });
+
+test("前端异常中的查询字符串及凭证不进入控制台或反馈日志", async () => {
+  const printed = [], written = [];
+  const target = { info() {}, warn: s => printed.push(s), error() {} };
+  const flush = bridgeConsole(target, async (_level, line) => { written.push(line); });
+  target.warn("[gacha] https://test.invalid/wishes?page=1&authkey=private-value");
+  target.warn({ Cookie: "a=private-value; b=other" });
+  target.warn(new Error("x-rpc-device_fp: private-value"));
+  target.warn("stoken=private-value");
+  await flush();
+  for (const log of [printed, written]) {
+    assert.doesNotMatch(log.join("\n"), /private-value|\?page=1|b=other/);
+    assert.match(log[0], /test.invalid\/wishes$/);
+  }
+});

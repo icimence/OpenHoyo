@@ -3,7 +3,7 @@ import { registerHooks } from 'node:module';
 import test from 'node:test';
 
 const calls = [], notices = [], values = new Map();
-let nodes = {};
+
 const mocks = {
   './api': 'export const { api, errText } = globalThis.__chronicleMock;',
   './ui': 'export const toast = globalThis.__chronicleMock.toast;',
@@ -24,10 +24,6 @@ globalThis.__chronicleMock = {
 Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: {
   getItem: key => values.get(key) ?? null, setItem: (key, value) => values.set(key, value),
 }});
-globalThis.document = {
-  createElement: () => ({ get innerHTML() { return this.textContent; } }),
-  getElementById: id => nodes[id],
-};
 const hooks = registerHooks({
   resolve(specifier, context, next) {
     if (context.parentURL?.endsWith('/chronicle.ts') && Object.hasOwn(mocks, specifier)) {
@@ -39,23 +35,22 @@ const hooks = registerHooks({
     return next(specifier, context);
   },
 });
-const { renderAbyssPage, renderTheaterPage, renderHardChallengePage } = await import('./chronicle.ts');
+const { createHistory } = await import('./chronicle.ts');
 hooks.deregister();
 const { currentRoleOf, selectRole } = await import('./role.ts');
 const tick = () => new Promise(resolve => setImmediate(resolve));
 const makeUser = (id, ...uids) => ({ id, game_roles: uids.map(game_uid => ({ game_uid, game_biz: 'hk4e_cn' })) });
 
-function host(id) {
-  const root = { isConnected: true };
-  const list = { innerHTML: '', querySelectorAll: () => [] };
-  const main = { innerHTML: '', querySelectorAll: () => [] };
-  const hint = { textContent: '' };
-  const btn = { disabled: false, parentElement: { querySelector: () => hint }, addEventListener: (_, fn) => { btn.refresh = fn; } };
-  const content = {
-    set innerHTML(_) { nodes = { [id]: root, [id + '-refresh']: btn }; },
-    querySelector: selector => selector.endsWith('.ch-entries') ? list : main,
-  };
-  return { root, list, main, hint, btn, content };
+function host(user, kind) {
+  const state = { active: true, data: [], hint: "", busy: false };
+  const history = createHistory(user, kind, {
+    active: () => state.active,
+    publish: records => { state.data = records; },
+    error: message => { state.hint = message; },
+    busy: value => { state.busy = value; },
+  });
+  void history.start();
+  return state;
 }
 
 test('role selection is restored per account, and rejects unbound UIDs', () => {
@@ -69,17 +64,14 @@ test('role selection is restored per account, and rejects unbound UIDs', () => {
   assert.equal(currentRoleOf(makeUser(1, 'A')).game_uid, 'A');
 });
 
-for (const [kind, id, render] of [
-  ['abyss', 'abyss-root', renderAbyssPage], ['theater', 'theater-root', renderTheaterPage],
-  ['hard', 'hc-root', renderHardChallengePage],
-]) {
-  test(`${kind} renderer: selected non-first role and late same-UID account switch`, async () => {
+for (const kind of ["abyss", "theater", "hard"]) {
+  test(`${kind} page controller: selected non-first role and late same-UID account switch`, async () => {
     calls.length = 0; notices.length = 0; values.clear();
     const a = makeUser(1, 'A', 'B'), b = makeUser(2, 'D', 'B');
     selectRole(a, 'B'); selectRole(b, 'B');
-    const old = host(id); render(old.content, a);
-    old.root.isConnected = false;
-    const next = host(id); render(next.content, b);
+    const old = host(a, kind);
+    old.active = false;
+    const next = host(b, kind);
     assert.deepEqual(calls.map(c => [c.action, ...c.scope]), [
       ['cache', 1, 'B', kind], ['remote', 1, 'B', kind],
       ['cache', 2, 'B', kind], ['remote', 2, 'B', kind],
@@ -88,13 +80,13 @@ for (const [kind, id, render] of [
       ? { schedule_id: n, start_time: 0, end_time: 0, is_unlock: false }
       : { schedule: { schedule_id: n, start_time: 0, end_time: 0 }, has_data: false, single: { has_data: false }, mp: { has_data: false } };
     calls[2].resolve([period(22)]); await tick();
-    assert.match(next.list.innerHTML, /第 22 期/);
+    assert.deepEqual(next.data, [period(22)]);
     calls[0].resolve([period(11)]); calls[1].reject(new Error('old account error'));
     calls[3].reject(new Error('current refresh failure')); await tick();
-    assert.match(next.list.innerHTML, /第 22 期/);
-    assert.doesNotMatch(next.list.innerHTML, /第 11 期/);
-    assert.match(next.hint.textContent, /仅显示当前角色/);
-    assert.equal(next.btn.disabled, false);
+    assert.deepEqual(next.data, [period(22)]);
+    assert.deepEqual(old.data, []);
+    assert.match(next.hint, /仅显示当前角色/);
+    assert.equal(next.busy, false);
     assert.equal(notices.length, 1);
     assert.match(notices[0], /current refresh failure/);
   });

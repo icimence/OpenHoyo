@@ -9,6 +9,7 @@ import android.webkit.WebView
 import androidx.activity.enableEdgeToEdge
 import androidx.core.content.FileProvider
 import androidx.core.view.ViewCompat
+import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import java.io.File
 
@@ -46,6 +47,17 @@ class MainActivity : TauriActivity() {
   inner class AndroidBridge {
     @JavascriptInterface
     fun insets(): String = insetsJson
+
+    /** 应用外观可独立于系统设置，确保状态栏和导航栏上的图标仍有对比度。 */
+    @JavascriptInterface
+    fun setLightBars(light: Boolean) {
+      runOnUiThread {
+        WindowCompat.getInsetsController(window, window.decorView).apply {
+          isAppearanceLightStatusBars = light
+          isAppearanceLightNavigationBars = light
+        }
+      }
+    }
 
     /** 首页按返回键：退到后台（与系统应用行为一致，不杀进程） */
     @JavascriptInterface
