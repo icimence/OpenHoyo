@@ -1,44 +1,29 @@
 import { useMemo, useState } from "react";
-import { BarChart3, CalendarDays, ChartScatter, ListFilter, Search } from "lucide-react";
+import { BarChart3, CalendarDays, ChartScatter } from "lucide-react";
 import { BarChart, BarChartLegend, BarChartPlot, BarChartTooltip } from "@/components/charts/bar-chart";
 import { CompositionChart } from "@/components/charts/composition-chart";
-import { HeatCalendar, type HeatCalendarSelection } from "@/components/charts/heat-calendar";
+import { HeatCalendar } from "@/components/charts/heat-calendar";
 import { DotHistogram } from "@/components/charts/dot-histogram";
 import { StatusBar } from "@/components/charts/status-bar";
-import { Table, type TableColumn } from "@/components/motion/table";
 import { type GachaStatisticsDto } from "./api";
-import { Button, Empty, Input, Notice, Panel, Picker, SectionTitle, Segments } from "./components";
-import { calendarQuarter, incomplete, monthlyWishes, summaries, wishRows, type WishRow } from "./gacha-model";
+import { Empty, Notice, Panel, Picker, SectionTitle, Segments } from "./components";
+import { annualWishes, calendarQuarter, incomplete, summaries } from "./gacha-model";
 
 const months = Array.from({ length: 12 }, (_, i) => i + 1 + "月");
 const quarters = [1, 2, 3, 4].map((q) => ({ value: String(q), label: `${q * 3 - 2}–${q * 3}月` }));
 const count = (n: number) => n.toLocaleString() + " 抽";
-const columns: TableColumn<WishRow>[] = [
-  { key: "time", header: "时间（UTC+8）", sortable: true, width: "184px" },
-  { key: "name", header: "物品", sortable: true, width: "160px" },
-  {
-    key: "rank",
-    header: "星级",
-    sortable: true,
-    width: "90px",
-    cell: (r) => (r.rank ? r.rank + " 星" : "待核对"),
-  },
-  { key: "kind", header: "类别", sortable: true, width: "100px" },
-  { key: "pool", header: "卡池", sortable: true, width: "160px" },
-];
 
 export default function Analysis({ stats }: { stats: GachaStatisticsDto }) {
-  const rows = useMemo(() => wishRows(stats.history), [stats.history]);
-  const years = [...new Set(rows.map((r) => r.time.slice(0, 4)).filter((v) => /^\d{4}$/.test(v)))];
-  const [year, setYear] = useState(years[0]);
-  const filtered = useMemo(() => rows.filter((r) => r.time.startsWith(year + "-")), [rows, year]);
+  const years = useMemo(() => annualWishes(stats.history), [stats.history]);
+  const [year, setYear] = useState<string>();
+  const selected = years.find((entry) => entry.year === year) ?? years[0];
   return (
     <div className="fd-stack">
-      {filtered.length ? (
-        <YearData key={year} year={year} years={years} onYear={setYear} rows={filtered} />
+      {selected ? (
+        <YearData key={selected.year} data={selected} years={years.map((entry) => entry.year)} onYear={setYear} />
       ) : (
         <Panel>
-          <Empty title="暂无可分析的逐抽记录" />
+          <Empty title="暂无可分析的祈愿记录" />
         </Panel>
       )}
       <FiveStarAnalysis stats={stats} />
@@ -47,38 +32,18 @@ export default function Analysis({ stats }: { stats: GachaStatisticsDto }) {
 }
 
 function YearData({
-  year,
+  data,
   years,
   onYear,
-  rows,
 }: {
-  year: string;
+  data: ReturnType<typeof annualWishes>[number];
   years: string[];
   onYear: (year: string) => void;
-  rows: WishRow[];
 }) {
+  const { year, days, series, latestMonth, total } = data;
   const [mode, setMode] = useState("count");
-  const [quarter, setQuarter] = useState(() => String(Math.ceil(Number(rows[0].time.slice(5, 7)) / 3)));
-  const [selection, select] = useState<HeatCalendarSelection | null>(null);
-  const [query, setQuery] = useState("");
-  const { days, series } = useMemo(() => monthlyWishes(rows), [rows]);
+  const [quarter, setQuarter] = useState(() => String(Math.ceil(latestMonth / 3)));
   const grid = useMemo(() => calendarQuarter(Number(year), Number(quarter), days), [year, quarter, days]);
-  const bounds = useMemo(
-    () =>
-      selection ? [grid.dateAt(selection.start), grid.dateAt(selection.end ?? selection.start)].sort() : null,
-    [selection, grid],
-  );
-  const visible = useMemo(
-    () =>
-      rows.filter((row) => {
-        const date = row.time.slice(0, 10);
-        return (
-          (!bounds || (date >= bounds[0] && date <= bounds[1])) &&
-          (!query.trim() || [row.name, row.pool, row.time].some((v) => v.includes(query.trim())))
-        );
-      }),
-    [rows, bounds, query],
-  );
   return (
     <>
       <div className="fd-row flex-wrap">
@@ -93,7 +58,7 @@ function YearData({
           }}
         />
         <span className="fd-caption">
-          记录覆盖 {days.size} 天 · 共 {count(rows.length)}，按 UTC+8 汇总
+          记录覆盖 {days.size} 天 · 共 {count(total)}，按 UTC+8 汇总
         </span>
       </div>
       <div className="ga-charts">
@@ -127,15 +92,7 @@ function YearData({
         </Panel>
         <Panel>
           <SectionTitle icon={CalendarDays} title="祈愿日历" />
-          <Segments
-            label="日历季度"
-            value={quarter}
-            items={quarters}
-            onChange={(v) => {
-              select(null);
-              setQuarter(v);
-            }}
-          />
+          <Segments label="日历季度" value={quarter} items={quarters} onChange={setQuarter} />
           <HeatCalendar
             key={quarter}
             className="mx-auto"
@@ -146,40 +103,9 @@ function YearData({
             weeks={grid.weeks}
             startDate={grid.startDate}
             endDate={grid.endDate}
-            selection={selection}
-            onSelectionChange={select}
           />
-          <small className="fd-caption">选择一天或两个日期，筛选下方明细。</small>
         </Panel>
       </div>
-      <Panel>
-        <div className="fd-row flex-wrap">
-          <SectionTitle title={`祈愿明细 · ${visible.length} 条`} icon={ListFilter} />
-          {bounds && (
-            <Button size="sm" variant="secondary" onClick={() => select(null)}>
-              {bounds[0]}
-              {bounds[1] !== bounds[0] && " 至 " + bounds[1]} ×
-            </Button>
-          )}
-          <Input
-            leftIcon={<Search />}
-            value={query}
-            onChange={setQuery}
-            placeholder="物品、卡池或日期"
-            aria-label="搜索祈愿明细"
-          />
-        </div>
-        <Table
-          key={query + (bounds?.join("") ?? "")}
-          data={visible}
-          columns={columns}
-          getRowId={(row) => row.key}
-          resizable
-          height={Math.max(125, Math.min(360, visible.length * 44 + 64))}
-          rowHeight={44}
-          emptyState="没有匹配的记录"
-        />
-      </Panel>
     </>
   );
 }
@@ -214,14 +140,12 @@ function FiveStarAnalysis({ stats }: { stats: GachaStatisticsDto }) {
                   { id: "up", label: "命中 UP", color: "var(--teal)" },
                   { id: "lost", label: "歪", color: "var(--gold)" },
                 ]}
-                data={records
-                  .slice(-60)
-                  .map((o, i) => ({
-                    id: String(i),
-                    label: o.name,
-                    status: o.is_up ? "up" : "lost",
-                    description: o.time.slice(0, 10) + " · " + count(o.pull),
-                  }))}
+                data={records.slice(-60).map((o, i) => ({
+                  id: String(i),
+                  label: o.name,
+                  status: o.is_up ? "up" : "lost",
+                  description: o.time.slice(0, 10) + " · " + count(o.pull),
+                }))}
               />
             </>
           )}

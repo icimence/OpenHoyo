@@ -37,6 +37,14 @@ async function fits(page) {
   expect(widths[1]).toBeLessThanOrEqual(widths[0] + 1);
 }
 
+async function expectChartOnlyAnalysis(page) {
+  await expect(page.locator(".ga-charts + *").getByRole("heading", { name: "历年五星获取分布" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: /祈愿明细/ })).toHaveCount(0);
+  await expect(page.getByRole("textbox", { name: "搜索祈愿明细" })).toHaveCount(0);
+  // 图表用隐藏的表格向读屏软件提供数值，分析页不再显示逐抽记录表。
+  await expect(page.locator("main:visible table:not(.sr-only table)")).toHaveCount(0);
+}
+
 test("祈愿统计、日历、活动期与计时", async ({ page }) => {
   const errors = await launch(page);
   await button(page, "祈愿记录").first().click();
@@ -56,8 +64,9 @@ test("祈愿统计、日历、活动期与计时", async ({ page }) => {
   await tab(page, "占比").click();
   await expect(page.getByRole("region", { name: "各卡池每月占比" })).toBeVisible();
   await page.locator("[data-heat-cell]").nth(10).click();
-  await expect(page.getByRole("heading", { name: /祈愿明细/ })).not.toContainText("959");
+  await expect(page.locator("[data-heat-cell][aria-pressed=true]")).toHaveCount(1);
   await page.locator("[data-heat-cell]").nth(15).click();
+  await expectChartOnlyAnalysis(page);
   await page.getByRole("region", { name: "五星抽数分布" }).scrollIntoViewIfNeeded();
   await capture(page, "distribution");
   await tab(page, "历史").click();
@@ -285,15 +294,20 @@ test("Android 保留页面状态、系统返回及输入法边距", async ({ pag
   const nav = page.getByRole("navigation");
   await button(nav, "祈愿").click();
   await tab(page, "分析").click();
-  await expect(page.getByRole("heading", { name: /祈愿明细 · 24000/ })).toBeAttached();
+  await expect(page.getByText(/共 24,000 抽/)).toBeVisible();
+  await expectChartOnlyAnalysis(page);
   await fits(page);
   await capture(page, "android-charts");
-  await expect.poll(() => page.locator("table:not(.sr-only) tbody tr:visible").count()).toBeLessThan(150);
-  await page.getByRole("textbox", { name: "搜索祈愿明细" }).fill("琴");
+  await tab(page, "1–3月").click();
+  await page.locator("[data-heat-cell]").nth(7).click();
   await button(nav, "角色").click();
   await button(nav, "祈愿").click();
   await expect(tab(page, "分析")).toHaveAttribute("aria-selected", "true");
-  await expect(page.getByRole("textbox", { name: "搜索祈愿明细" })).toHaveValue("琴");
+  await expect(tab(page, "1–3月")).toHaveAttribute("aria-selected", "true");
+  await expect(page.locator("[data-heat-cell]").nth(7)).toHaveAttribute("aria-pressed", "true");
+  await expectChartOnlyAnalysis(page);
+  await page.getByRole("heading", { name: "历年五星获取分布" }).scrollIntoViewIfNeeded();
+  await capture(page, "mobile-analysis-distribution");
   await button(page, "更多存档操作").click();
   await page.getByRole("menuitem", { name: "设置" }).click();
   await tab(page, "反馈中心").click();
@@ -405,9 +419,11 @@ test("日历方向键与范围选择", async ({ page }) => {
   await page.keyboard.press("Enter");
   await page.keyboard.press("ArrowDown");
   await page.keyboard.press("Enter");
-  await expect(page.getByRole("button", { name: /2026-01-08 至 2026-01-09/ })).toBeVisible();
+  await expect(page.getByText("2 天", { exact: true })).toBeVisible();
+  await expect(page.locator("[data-heat-cell][aria-pressed=true]")).toHaveCount(2);
   await page.keyboard.press("Escape");
-  await expect(page.getByRole("heading", { name: /祈愿明细 · 959/ })).toBeVisible();
+  await expect(page.locator("[data-heat-cell][aria-pressed=true]")).toHaveCount(0);
+  await expectChartOnlyAnalysis(page);
   expect(errors).toEqual([]);
 });
 

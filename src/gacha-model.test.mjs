@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { calendarQuarter, monthlyWishes, wishRows, wishTime } from "./gacha-model.ts";
+import { annualWishes, calendarQuarter, wishTime } from "./gacha-model.ts";
 
 test("祈愿日期与后端统一到 UTC+8，月末、跨年和非整天偏移不会错列", () => {
   assert.equal(wishTime({ timezone: 0, time: "2025-12-31 16:01:00" }), "2026-01-01 00:01:00");
@@ -10,7 +10,7 @@ test("祈愿日期与后端统一到 UTC+8，月末、跨年和非整天偏移�
   assert.equal(wishTime({ timezone: 8, time: "" }), "");
 });
 
-test("历史明细保留同秒顺序与未识别星级，不依赖超出安全精度的 ID", () => {
+test("分析按日和月汇总，同秒和未识别星级的记录不漏计，不依赖记录 ID", () => {
   const row = (name, date) => ({
     name,
     time: date + " 12:00:00",
@@ -18,7 +18,7 @@ test("历史明细保留同秒顺序与未识别星级，不依赖超出安全�
     rank_type: 0,
     id: Number.MAX_SAFE_INTEGER + 1,
   });
-  const rows = wishRows([
+  const [year] = annualWishes([
     {
       query_type: 301,
       name: "角色活动",
@@ -29,12 +29,10 @@ test("历史明细保留同秒顺序与未识别星级，不依赖超出安全�
     },
     { query_type: 100, name: "新手", groups: [{ items: [row("旧记录", "2026-01-02")] }] },
   ]);
-  assert.deepEqual(
-    rows.map((r) => r.name),
-    ["丙", "乙", "甲", "旧记录"],
-  );
-  assert.equal(new Set(rows.map((r) => r.key)).size, 4);
-  const { series, days } = monthlyWishes(rows);
+  const { series, days } = year;
+  assert.equal(year.year, "2026");
+  assert.equal(year.latestMonth, 3);
+  assert.equal(year.total, 4);
   assert.equal(days.get("2026-03-01"), 2);
   assert.equal(series[0].values[2], 2);
   assert.equal(
@@ -42,6 +40,28 @@ test("历史明细保留同秒顺序与未识别星级，不依赖超出安全�
     4,
   );
   assert.equal(series[1].name, "新手祈愿");
+});
+
+test("跨年统计按 UTC+8 归属，年份和卡池按最近祈愿排序", () => {
+  const row = (time) => ({ time, timezone: 0 });
+  const years = annualWishes([
+    { query_type: 301, groups: [{ items: [row("2025-12-31 15:59:59"), row("2025-12-31 16:00:00")] }] },
+    { query_type: 302, groups: [{ items: [row("2026-07-01 00:00:00"), row("2026-03-01 00:00:00")] }] },
+  ]);
+  assert.deepEqual(
+    years.map((y) => [y.year, y.total, y.latestMonth]),
+    [
+      ["2026", 3, 7],
+      ["2025", 1, 12],
+    ],
+  );
+  assert.deepEqual(
+    years[0].series.map((s) => s.id),
+    ["302", "301"],
+  );
+  assert.equal(years[0].days.get("2026-01-01"), 1);
+  assert.equal(years[1].days.get("2025-12-31"), 1);
+  assert.deepEqual(annualWishes([]), []);
 });
 
 test("日历适配闰年和跨周的季度起点，不吞掉单抽", () => {

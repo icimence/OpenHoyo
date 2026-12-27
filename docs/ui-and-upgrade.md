@@ -11,7 +11,7 @@
 | 表单和筛选 | Input、Select、MultiSelect、Checkbox、Switch、InlineSlider、AdaptiveStepper | 支持键盘、触摸、数值校验和角色独立设置 |
 | 操作与反馈 | RefreshButton、ResendButton、AnimatedToastStack、Alert、Loader、DigitSwap | 请求完成后更新结果，失败可重试，导入期间防止误操作 |
 | 资料与更多操作 | Card、Collapsible、DropdownMenu、Popover、Tooltip、CenterMorphModal | 装备与技能、账号管理、公告、更新和二次确认 |
-| 数据浏览 | Table、Timeline、PullToRefresh | 逐抽记录按可视范围渲染，活动期可拖动切换，手机便笺与主页可下拉刷新 |
+| 数据浏览 | Table、Timeline、PullToRefresh | UP 计时表可搜索和排序，活动期可拖动切换，手机便笺与主页可下拉刷新 |
 
 ### 祈愿首屏
 
@@ -26,13 +26,13 @@
 | DonutChart | 树脂当前量与待恢复量、各卡池星级占比 |
 | BarChart | 月度祈愿数量按池堆叠，角色圣遗物按部位横向比较评分 |
 | CompositionChart | 各月抽数按卡池归一化，零记录月份留空 |
-| HeatCalendar | 按 UTC+8 的日期聚合，选一天或一段时间来筛选明细 |
+| HeatCalendar | 按 UTC+8 的日期聚合，选一天或一段时间查看总抽数 |
 | StatusBar | 按获取时间查看最近至多 60 次五星的 UP 结果 |
 | DotHistogram | 每点代表一次五星获取，横坐标为该次抽数，可按年展开 |
 | Treemap | 同星级内按获取次数分配角色或武器面积 |
 | Sparkline、LineChart | 近 12 期挑战的简略趋势与可展开明细，缺少记录时保留间断 |
 
-抽数明细保留后端的同秒顺序，避免用超出 JavaScript 安全整数范围的记录 ID 排序。UP 结果沿用后端判定。星级不完整的存档显示核对提示，暂停合并限定五星抽数。图表展示本地已有数据，无法补齐缺失的原始祈愿记录。
+分析页直接按日期和卡池累计抽数，同一秒的多条记录分别计入。UP 结果沿用后端判定。星级不完整的存档显示核对提示，暂停合并限定五星抽数。图表展示本地已有数据，无法补齐缺失的原始祈愿记录。
 
 ### Android 窗口与操作
 

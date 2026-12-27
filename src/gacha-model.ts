@@ -28,45 +28,58 @@ export function wishTime(item: Pick<StoredItem, "time" | "timezone">) {
     ? new Date(instant + (8 - timezone) * 3600000).toISOString().slice(0, 19).replace("T", " ")
     : time;
 }
-export function wishRows(history: PoolHistory[]) {
-  // 同秒的真实顺序由后端保证。Rust i64 在 JS 中可能超过安全整数，不用它生成行键或重新排序。
-  return history
-    .flatMap((pool) =>
-      pool.groups.flatMap((group, groupIndex) =>
-        [...group.items].reverse().map((item, i) => ({
-          key: `${pool.query_type}-${groupIndex}-${i}`,
-          time: wishTime(item),
-          type: pool.query_type,
-          pool: pool.name,
-          name: item.name,
-          kind: item.item_type,
-          rank: item.rank_type,
-        })),
-      ),
-    )
-    .sort((a, b) => b.time.localeCompare(a.time));
-}
-export type WishRow = ReturnType<typeof wishRows>[number];
 
-export function monthlyWishes(rows: WishRow[]) {
-  const days = new Map<string, number>();
-  const groups = new Map<number, number[]>();
-  for (const row of rows) {
-    const date = row.time.slice(0, 10);
-    const month = Number(date.slice(5, 7)) - 1;
-    if (!Number.isInteger(month) || month < 0 || month >= 12) continue;
-    days.set(date, (days.get(date) ?? 0) + 1);
-    const values = groups.get(row.type) ?? Array<number>(12).fill(0);
-    values[month]++;
-    groups.set(row.type, values);
+// 只累计每年、每月和每天的抽数。同秒的每一抽都计入，无需复制或排序逐抽记录。
+export function annualWishes(history: PoolHistory[]) {
+  const years = new Map<
+    string,
+    {
+      days: Map<string, number>;
+      pools: Map<number, { values: number[]; latest: string }>;
+      total: number;
+      latestMonth: number;
+    }
+  >();
+  for (const { query_type: type, groups } of history) {
+    for (const { items } of groups) {
+      for (const item of items) {
+        const time = wishTime(item);
+        const date = time.slice(0, 10);
+        const year = date.slice(0, 4);
+        const month = Number(date.slice(5, 7));
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || month < 1 || month > 12) continue;
+        let summary = years.get(year);
+        if (!summary) {
+          summary = { days: new Map(), pools: new Map(), total: 0, latestMonth: month };
+          years.set(year, summary);
+        }
+        summary.latestMonth = Math.max(summary.latestMonth, month);
+        summary.total++;
+        summary.days.set(date, (summary.days.get(date) ?? 0) + 1);
+        let pool = summary.pools.get(type);
+        if (!pool) {
+          pool = { values: Array<number>(12).fill(0), latest: time };
+          summary.pools.set(type, pool);
+        }
+        pool.values[month - 1]++;
+        if (time > pool.latest) pool.latest = time;
+      }
+    }
   }
-  const series = Array.from(groups, ([type, values]) => ({
-    id: String(type),
-    name: poolName(type),
-    color: pools.find((p) => p.type === type)?.color ?? "#b16a86",
-    values,
-  }));
-  return { days, series };
+  return Array.from(years, ([year, summary]) => ({
+    year,
+    days: summary.days,
+    total: summary.total,
+    latestMonth: summary.latestMonth,
+    series: Array.from(summary.pools)
+      .sort(([, a], [, b]) => b.latest.localeCompare(a.latest))
+      .map(([type, { values }]) => ({
+        id: String(type),
+        name: poolName(type),
+        color: pools.find((p) => p.type === type)?.color ?? "#b16a86",
+        values,
+      })),
+  })).sort((a, b) => b.year.localeCompare(a.year));
 }
 
 const day = 86400000;
