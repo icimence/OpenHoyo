@@ -1,5 +1,6 @@
+import { GameIcon } from "./game-icon";
 import { type ReactNode, useEffect, useRef, useState } from "react";
-import { CalendarDays, History, Star, Trophy } from "lucide-react";
+import { History } from "lucide-react";
 import {
   Collapsible,
   CollapsibleContent,
@@ -45,6 +46,8 @@ import {
 } from "./chronicle-format";
 import "./chronicle.css";
 
+const challengeIcons = { abyss: "spiralabyss", theater: "rolecombat", hard: "hardchallenge" } as const;
+
 function schedule(d: Period) {
   return "schedule" in d ? d.schedule : d;
 }
@@ -82,7 +85,12 @@ export default function Chronicle({ kind }: { kind: Kind }) {
     return (
       <>
         <Heading title={titles[kind]} />
-        <LoginRequired missingRole={!!user} feature={titles[kind]} login={openAccounts} />
+        <LoginRequired
+          icon={challengeIcons[kind]}
+          missingRole={!!user}
+          feature={titles[kind]}
+          login={openAccounts}
+        />
       </>
     );
   return <HistoryPage user={user} kind={kind} nickname={role.nickname} />;
@@ -126,7 +134,7 @@ function HistoryPage({ user, kind, nickname }: { user: UserDto; kind: Kind; nick
           <Panel className="ch-period">
             <div className="fd-row flex-wrap">
               <div className="fd-actions">
-                <CalendarDays size={17} className="text-primary" />
+                <GameIcon name={challengeIcons[kind]} size={22} />
                 <Picker
                   label="挑战期数"
                   className="ch-picker"
@@ -175,7 +183,7 @@ function HistoryPage({ user, kind, nickname }: { user: UserDto; kind: Kind; nick
         <Busy label="正在读取挑战记录" />
       ) : (
         <Panel>
-          <Empty icon={History} title="暂无挑战记录" hint="完成挑战后可在这里刷新，查看往期战绩。" />
+          <Empty icon={challengeIcons[kind]} title="暂无挑战记录" hint="完成挑战后可在这里刷新，查看往期战绩。" />
         </Panel>
       )}
     </>
@@ -271,14 +279,9 @@ function Group({ title: heading, children }: { title: string; children: ReactNod
 }
 function Stars({ value, max }: { value: number; max: number }) {
   return (
-    <span className="fd-actions text-warning" role="img" aria-label={`${value} / ${max} 星`}>
+    <span className="ch-stars" role="img" aria-label={`${value} / ${max} 星`}>
       {Array.from({ length: max }, (_, i) => (
-        <Star
-          key={i}
-          size={15}
-          fill={i < value ? "currentColor" : "none"}
-          className={i < value ? "" : "text-border-strong"}
-        />
+        <GameIcon key={i} name="towerStar" size={max > 3 ? 17 : 13} className={i < value ? "on" : ""} />
       ))}
     </span>
   );
@@ -298,7 +301,7 @@ function Abyss({ data: d }: { data: SpiralAbyss }) {
   if (d.is_unlock === false || !d.floors?.length)
     return (
       <Panel>
-        <Empty title="本期尚未挑战深境螺旋" />
+        <Empty icon="spiralabyss" title="本期尚未挑战深境螺旋" />
       </Panel>
     );
   return (
@@ -376,14 +379,14 @@ function Theater({ data: d }: { data: RoleCombatData }) {
   if (!d.has_data)
     return (
       <Panel>
-        <Empty title="本期尚未参加幻想真境剧诗" />
+        <Empty icon="rolecombat" title="本期尚未参加幻想真境剧诗" />
       </Panel>
     );
   const { stat, detail } = d;
   if (!stat)
     return (
       <Panel>
-        <Empty title="本期有挑战记录" hint="旧记录中未保存详细成绩。" />
+        <Empty icon="rolecombat" title="本期有挑战记录" hint="旧记录中未保存详细成绩。" />
       </Panel>
     );
   const fight = detail?.fight_statistics;
@@ -414,7 +417,14 @@ function Theater({ data: d }: { data: RoleCombatData }) {
             <SectionTitle
               title={
                 <>
-                  {r.is_get_medal && <Trophy size={16} />}第 {r.round_id} 幕
+                  <span
+                    className={r.is_get_medal ? "ch-medal on" : "ch-medal"}
+                    role="img"
+                    aria-label={r.is_get_medal ? "已获星章" : "未获星章"}
+                  >
+                    ★
+                  </span>
+                  第 {r.round_id} 幕
                 </>
               }
             >
@@ -473,7 +483,11 @@ function Hard({ data, mode }: { data: HcScheduleData; mode: "single" | "mp" }) {
       )}
       {status !== "有记录" ? (
         <Panel>
-          <Empty title={status} hint={status === "未开启" && fmtTime(data.schedule.start_time) + " 开启"} />
+          <Empty
+            icon="hardchallenge"
+            title={status}
+            hint={status === "未开启" && fmtTime(data.schedule.start_time) + " 开启"}
+          />
         </Panel>
       ) : (
         <>

@@ -1,3 +1,4 @@
+import { GameIcon } from "./game-icon";
 import { Activity, Component, lazy, Suspense, useEffect, useState, type ReactNode } from "react";
 import { isTauri } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
@@ -42,18 +43,18 @@ const Characters = lazy(() => import("./avatarproperty"));
 const Chronicle = lazy(() => import("./chronicle-page"));
 const SettingsPage = lazy(() => import("./settings"));
 
-// 原神的导航图标有固定游戏含义。桌面、紧凑栏和手机抽屉共用原始资源与顺序。
+// 原神的导航图标有固定游戏含义。桌面、紧凑栏和手机导航共用原始资源与顺序。
 type NavId = Page | "cultivation";
-const pages: Record<NavId, [string, string]> = {
-  announcement: ["主页", "Announcement"],
-  gachalog: ["祈愿记录", "GachaLog"],
-  dailynote: ["实时便笺", "DailyNote"],
-  avatarproperty: ["我的角色", "AvatarProperty"],
-  cultivation: ["养成计划", "Cultivation"],
-  spiralabyss: ["深境螺旋", "SpiralAbyss"],
-  rolecombat: ["幻想真境剧诗", "RoleCombat"],
-  hardchallenge: ["幽境危战", "HardChallenge"],
-  setting: ["设置", ""],
+const pages: Record<NavId, string> = {
+  announcement: "主页",
+  gachalog: "祈愿记录",
+  dailynote: "实时便笺",
+  avatarproperty: "我的角色",
+  cultivation: "养成计划",
+  spiralabyss: "深境螺旋",
+  rolecombat: "幻想真境剧诗",
+  hardchallenge: "幽境危战",
+  setting: "设置",
 };
 const groups: [string, NavId[]][] = [
   ["", ["announcement"]],
@@ -84,7 +85,7 @@ function Navigation() {
   const { open: full } = useAnimatedSidebar();
   const { user, role } = useAccount();
   function item(id: NavId) {
-    const [label, asset] = pages[id];
+    const label = pages[id];
     return (
       <AnimatedSidebarMenuItem key={id}>
         <AnimatedSidebarMenuButton
@@ -94,7 +95,7 @@ function Navigation() {
             id === "setting" ? (
               <SettingsGlyph />
             ) : (
-              <img className="nav-icon" src={"/icons/nav/" + asset + ".png"} alt="" draggable={false} />
+              <GameIcon name={id} className="nav-icon" size={21} />
             )
           }
           isActive={id === page}
@@ -141,7 +142,7 @@ function Navigation() {
           onClick={openAccounts}
         >
           {user ? (
-            <Portrait size={34} url={user.avatar} name={user.nickname || "我"} />
+            <Portrait size={34} url={user.avatar} fallbackUrl={role?.avatar} name={user.nickname || "我"} />
           ) : (
             <span className="fd-guest">-</span>
           )}
@@ -244,7 +245,7 @@ function Screen({ current }: { current: Route }) {
   const { loading, error } = useAccount();
   const reduce = useReducedMotion();
   return (
-    <main className="fd-scroll" data-page={current.page} aria-label={pages[current.page][0]}>
+    <main className="fd-scroll" data-page={current.page} aria-label={pages[current.page]}>
       <motion.div
         className="fd-page"
         initial={reduce ? false : { opacity: 0, y: 5 }}
@@ -298,7 +299,7 @@ function isChallenge(page: Page): page is Challenge {
 }
 
 function AppBar({ page }: { page: Page }) {
-  const { user } = useAccount();
+  const { user, role } = useAccount();
   return (
     <header className="mob-bar" data-destination={page}>
       {page === "setting" && (
@@ -306,7 +307,7 @@ function AppBar({ page }: { page: Page }) {
           <ArrowLeft size={22} />
         </Button>
       )}
-      <h1>{isChallenge(page) ? "周期挑战" : pages[page][0]}</h1>
+      <h1>{isChallenge(page) ? "周期挑战" : pages[page]}</h1>
       <BackgroundTasks />
       <UpdateBadge />
       {page === "gachalog" ? (
@@ -325,7 +326,7 @@ function AppBar({ page }: { page: Page }) {
             onClick={openAccounts}
           >
             {user ? (
-              <Portrait url={user.avatar} name={user.nickname || "我"} size={32} />
+              <Portrait url={user.avatar} fallbackUrl={role?.avatar} name={user.nickname || "我"} size={32} />
             ) : (
               <UserRound size={21} />
             )}
@@ -372,7 +373,7 @@ function AppDestinations({ page, challenge }: { page: Page; challenge: Challenge
                   transition={reduce ? { duration: 0 } : { type: "spring", stiffness: 480, damping: 38 }}
                 />
               )}
-              <img width={25} height={25} draggable={false} src={"/icons/nav/" + pages[id][1] + ".png"} alt="" />
+              <GameIcon name={id} size={25} />
             </span>
             {name}
           </Button>
@@ -428,9 +429,9 @@ function MobileShell() {
               <TabsTrigger
                 key={id}
                 value={id}
-                icon={<img width={20} height={20} alt="" src={"/icons/nav/" + pages[id][1] + ".png"} />}
+                icon={<GameIcon name={id} size={20} />}
               >
-                {pages[id][0]}
+                {pages[id]}
               </TabsTrigger>
             ))}
           </TabsList>

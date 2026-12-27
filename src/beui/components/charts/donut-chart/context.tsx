@@ -69,7 +69,7 @@ export function useDonutModel({
   const reduce = useReducedMotion() ?? false;
   const canHover = useHoverCapable();
   const radius = 100 - thickness / 2 - 8;
-  const { placed, total } = buildDonut(segments, { radius, thickness, gap });
+  const { placed, total, lineCap } = buildDonut(segments, { radius, thickness, gap });
 
   const [internal, setInternal] = useState(defaultActiveId);
   const raw = activeId === undefined ? internal : activeId;
@@ -87,6 +87,7 @@ export function useDonutModel({
 
   return {
     placed,
+    lineCap,
     total,
     radius,
     thickness,

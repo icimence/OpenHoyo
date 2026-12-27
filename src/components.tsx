@@ -1,3 +1,4 @@
+import { GameIcon, type GameIconName } from "./game-icon";
 import { type ReactNode, useEffect, useState, useRef } from "react";
 import { type LucideIcon, ChevronRight, CircleAlert, Inbox, LogIn, X } from "lucide-react";
 import { motion } from "motion/react";
@@ -88,14 +89,14 @@ export function SectionTitle({
   title,
   children,
 }: {
-  icon?: LucideIcon;
+  icon?: LucideIcon | GameIconName;
   title: ReactNode;
   children?: ReactNode;
 }) {
   return (
     <div className="fd-section-title">
       <h2>
-        {Icon && <Icon size={18} />}
+        {typeof Icon === "string" ? <GameIcon name={Icon} size={22} /> : Icon && <Icon size={18} />}
         {title}
       </h2>
       {children}
@@ -120,13 +121,13 @@ export function Empty({
 }: {
   title: string;
   hint?: ReactNode;
-  icon?: LucideIcon;
+  icon?: LucideIcon | GameIconName;
   children?: ReactNode;
 }) {
   return (
     <div className="fd-empty">
       <span className="fd-empty-icon">
-        <Icon size={25} />
+        {typeof Icon === "string" ? <GameIcon name={Icon} size={32} /> : <Icon size={25} />}
       </span>
       <strong>{title}</strong>
       {hint && <p>{hint}</p>}
@@ -139,7 +140,9 @@ export function LoginRequired({
   login,
   missingRole,
   feature,
+  icon,
 }: {
+  icon?: GameIconName;
   login: () => void;
   missingRole: boolean;
   feature: string;
@@ -147,7 +150,7 @@ export function LoginRequired({
   return (
     <Panel className="fd-login-required">
       <Empty
-        icon={LogIn}
+        icon={icon ?? LogIn}
         title={missingRole ? "当前账号未绑定原神角色" : `登录后查看${feature}`}
         hint={missingRole ? "可切换至已绑定角色的米游社账号。" : "使用米游社账号同步角色数据。"}
       >
@@ -177,7 +180,13 @@ export function Notice({
   );
 }
 
-export type Option<T extends string = string> = { value: T; label: string; disabled?: boolean; icon?: LucideIcon };
+export type Option<T extends string = string> = {
+  value: T;
+  label: string;
+  disabled?: boolean;
+  icon?: LucideIcon;
+  leading?: ReactNode;
+};
 
 interface ChoiceProps<T extends string> {
   label: string;
@@ -189,16 +198,18 @@ interface ChoiceProps<T extends string> {
 }
 
 export function Picker<T extends string>({ label, value, onChange, items, className, disabled }: ChoiceProps<T>) {
+  const selected = items.find((i) => i.value === value);
   return (
     <div className={cn("fd-picker", className)}>
       <Select value={value} onValueChange={(v) => onChange(v as T)} disabled={disabled || !items.length}>
         <SelectTrigger className="fd-picker-btn">
           <span className="sr-only">{label}</span>
-          <SelectValue placeholder={items.find((i) => i.value === value)?.label ?? label} />
+          {selected?.leading}
+          <SelectValue placeholder={selected?.label ?? label} />
         </SelectTrigger>
         <SelectContent className="min-w-40">
           {items.map((i) => (
-            <SelectItem key={i.value} value={i.value} disabled={i.disabled}>
+            <SelectItem key={i.value} value={i.value} disabled={i.disabled} leading={i.leading}>
               {i.label}
             </SelectItem>
           ))}
@@ -272,6 +283,7 @@ export function Meter({
 export function Portrait({
   name,
   url,
+  fallbackUrl,
   className,
   size = 42,
   rank,
@@ -279,13 +291,14 @@ export function Portrait({
 }: {
   name: string;
   url?: string | null;
+  fallbackUrl?: string | null;
   className?: string;
   size?: number | "100%";
   rank?: number;
   item?: boolean;
 }) {
   const [failed, setFailed] = useState<string[]>([]);
-  const sources = [img(url), ...(item ? [iconSrc(name), bundledIconSrc(name)] : [])];
+  const sources = [img(url), img(fallbackUrl), ...(item && name ? [iconSrc(name), bundledIconSrc(name)] : [])];
   const src = sources.find((s) => s && !failed.includes(s));
   return (
     <span

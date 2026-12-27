@@ -121,7 +121,7 @@
   font-size: 13px;
 }
 .ap-info p,
-.ap-info span {
+.ap-info > div > span {
   font-size: 13px;
   color: var(--muted-foreground);
   margin-top: 4px;
@@ -152,16 +152,40 @@
   padding: 3px;
   position: relative;
 }
-.ap-con > svg {
-  position: absolute;
-  bottom: 0;
-  right: -2px;
-  color: var(--foreground);
-  background: var(--background);
-  border-radius: 10px;
-  padding: 1px;
+.ap-fetter {
+  width: 14px;
+  height: 14px;
+  fill: #ff8fa3;
 }
-.ap-con:has(.lucide-lock) .fd-portrait {
+.ap-promote {
+  display: inline-flex;
+  vertical-align: middle;
+  gap: 1px;
+}
+.ap-promote svg {
+  width: 12px;
+  height: 12px;
+  fill: var(--border-strong);
+}
+.ap-promote svg.on {
+  fill: var(--gold);
+}
+.ap-skill img {
+  object-fit: contain;
+}
+.ap-con .ap-lock {
+  position: absolute;
+  width: 16px;
+  height: 16px;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  stroke: #fff;
+  stroke-width: 1.4;
+  fill: rgb(0 0 0 / 40%);
+  filter: drop-shadow(0 0 2px #0008);
+}
+.ap-con:has(.ap-lock) .fd-portrait {
   opacity: 0.5;
 }
 .ap-description {
@@ -243,6 +267,9 @@
   }
   .ap-list {
     display: none;
+  }
+  .ap-mobile-select .fd-picker {
+    width: min(230px, 72%);
   }
   .ap-mobile-select {
     display: flex;

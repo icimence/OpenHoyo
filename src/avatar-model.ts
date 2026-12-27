@@ -370,7 +370,7 @@ export function buildAvatarViews(dto: AvatarPropertyDto): AvatarView[] {
       p && p.final ? { name: propName(p.property_type), value: p.final } : null;
     const weapon: WeaponView = {
       name: w.name ?? c.weapon?.name ?? "",
-      icon: officialUrl(w.icon ?? c.weapon?.icon),
+      icon: officialUrl(w.icon || c.weapon?.icon),
       quality: w.rarity,
       levelNumber: num(w.level),
       affix: w.affix_level,
@@ -393,9 +393,9 @@ export function buildAvatarViews(dto: AvatarPropertyDto): AvatarView[] {
       fetter: c.fetter,
       constellationCount: c.actived_constellation_num,
       promote: Array.from({ length: 6 }, (_, i) => i < promoteOfLevel(level)),
-      icon: officialUrl(c.icon),
-      sideIcon: officialUrl(c.side_icon),
-      background: officialUrl(c.image),
+      icon: officialUrl(c.icon || detail.base?.icon),
+      sideIcon: officialUrl(c.side_icon || detail.base?.side_icon),
+      background: officialUrl(c.image || detail.base?.image),
       weapon,
       skills,
       constellations: (detail.constellations ?? [])

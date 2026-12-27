@@ -29,7 +29,7 @@ export type DonutChartPlotProps = {
 };
 
 export function DonutChartPlot({ children, className }: DonutChartPlotProps) {
-  const { placed, radius, thickness, active, setActive, label, reduce, canHover } =
+  const { placed, lineCap, radius, thickness, active, setActive, label, reduce, canHover } =
     useDonutChart();
   const ref = useRef<HTMLDivElement>(null);
   const inView = useInView(ref, { once: true, amount: 0.4 });
@@ -71,7 +71,7 @@ export function DonutChartPlot({ children, className }: DonutChartPlotProps) {
                 fill="none"
                 stroke={segment.color}
                 strokeWidth={thickness}
-                strokeLinecap="round"
+                strokeLinecap={lineCap}
                 style={RING_ORIGIN}
                 initial={reduce ? false : { opacity: 0 }}
                 animate={
@@ -108,7 +108,7 @@ export function DonutChartPlot({ children, className }: DonutChartPlotProps) {
               fill="none"
               stroke="transparent"
               strokeWidth={thickness + 8}
-              strokeLinecap="round"
+              strokeLinecap={lineCap}
               pointerEvents={shown ? "stroke" : "none"}
               className="cursor-pointer"
               onPointerEnter={canHover ? () => setActive(segment.id) : undefined}

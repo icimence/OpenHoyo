@@ -1,17 +1,6 @@
+import { GameIcon } from "./game-icon";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import {
-  BarChart3,
-  Check,
-  ChevronDown,
-  Clipboard,
-  Gem,
-  Heart,
-  LayoutGrid,
-  List,
-  Lock,
-  Star,
-  UsersRound,
-} from "lucide-react";
+import { BarChart3, ChevronDown, Clipboard, LayoutGrid, List } from "lucide-react";
 import { motion } from "motion/react";
 import {
   MultiSelect,
@@ -83,7 +72,7 @@ export default function Characters() {
     return (
       <>
         <Heading title="我的角色" />
-        <LoginRequired login={openAccounts} missingRole={!!user} feature="角色练度" />
+        <LoginRequired icon="avatarproperty" login={openAccounts} missingRole={!!user} feature="角色练度" />
       </>
     );
   return <Roster id={user.id} uid={role.game_uid} />;
@@ -222,7 +211,7 @@ function Roster({ id, uid }: { id: number; uid: string }) {
       ) : !views.length ? (
         <Panel className="fd-login-required">
           <Empty
-            icon={UsersRound}
+            icon="avatarproperty"
             title="还没有角色信息"
             hint="点击同步角色，从米游社获取等级、天赋、装备和角色属性。"
           >
@@ -316,14 +305,21 @@ function Roster({ id, uid }: { id: number; uid: string }) {
               {list.map((v) => (
                 <Button key={v.id} className="ap-unit" variant="secondary" onClick={() => choose(v, true)}>
                   <div className="fd-row">
-                    <Portrait name={v.name} url={v.icon} rank={v.quality} size={56} />
+                    <Portrait
+                      name={v.name}
+                      url={v.icon}
+                      fallbackUrl={v.sideIcon}
+                      item
+                      rank={v.quality}
+                      size={56}
+                    />
                     <div className="flex-1">
                       <h2>{v.name}</h2>
                       <small>
                         Lv.{v.levelNumber} · {v.constellationCount} 命 · 好感 {v.fetter}
                       </small>
                     </div>
-                    <Portrait name={v.weapon.name} url={v.weapon.icon} size={35} rank={v.weapon.quality} />
+                    <Portrait name={v.weapon.name} url={v.weapon.icon} item size={35} rank={v.weapon.quality} />
                   </div>
                   <div className="fd-row">
                     <small>
@@ -355,7 +351,14 @@ function Roster({ id, uid }: { id: number; uid: string }) {
                       className="ap-option"
                       onClick={() => choose(v)}
                     >
-                      <Portrait name={v.name} url={v.icon || v.sideIcon} rank={v.quality} size={36} />
+                      <Portrait
+                        name={v.name}
+                        url={v.sideIcon}
+                        fallbackUrl={v.icon}
+                        item
+                        rank={v.quality}
+                        size={36}
+                      />
                       <span className="truncate">{v.name}</span>
                       <small>Lv.{v.levelNumber}</small>
                     </Button>
@@ -366,7 +369,20 @@ function Roster({ id, uid }: { id: number; uid: string }) {
                 <Picker
                   label={`选择角色，共 ${list.length} 位`}
                   value={String(current.id)}
-                  items={list.map((v) => ({ value: String(v.id), label: `${v.name} · Lv.${v.levelNumber}` }))}
+                  items={list.map((v) => ({
+                    value: String(v.id),
+                    label: `${v.name} · Lv.${v.levelNumber}`,
+                    leading: (
+                      <Portrait
+                        name={v.name}
+                        url={v.sideIcon}
+                        fallbackUrl={v.icon}
+                        item
+                        rank={v.quality}
+                        size={28}
+                      />
+                    ),
+                  }))}
                   onChange={(v) => choose(list.find((a) => String(a.id) === v)!)}
                 />
                 <small className="fd-caption">共 {list.length} 位</small>
@@ -415,6 +431,18 @@ function info(title: string, text: string, rows: { name: string; value: string }
     </div>,
   );
 }
+function Promotion({ levels }: { levels: boolean[] }) {
+  return (
+    <span className="ap-promote" role="img" aria-label={"突破 " + levels.filter(Boolean).length}>
+      {levels.map((on, i) => (
+        <svg key={i} className={on ? "on" : ""} viewBox="0 0 12 12" aria-hidden="true">
+          <path d="M6 .5 7.2 4.8 11.5 6 7.2 7.2 6 11.5 4.8 7.2.5 6 4.8 4.8z" />
+        </svg>
+      ))}
+    </span>
+  );
+}
+
 const slots = ["", "生之花", "死之羽", "时之沙", "空之杯", "理之冠"];
 function Details({ avatar: v }: { avatar: AvatarView }) {
   const w = v.weapon;
@@ -440,7 +468,7 @@ function Details({ avatar: v }: { avatar: AvatarView }) {
           />
         )}
         <div className="ap-info">
-          <Portrait name={v.name} url={v.icon} rank={v.quality} size={74} />
+          <Portrait name={v.name} url={v.icon} fallbackUrl={v.sideIcon} item rank={v.quality} size={74} />
           <div>
             <h2>
               {v.name}{" "}
@@ -449,12 +477,13 @@ function Details({ avatar: v }: { avatar: AvatarView }) {
               </small>
             </h2>
             <p>
-              Lv.{v.levelNumber} · 突破 {v.promote.filter(Boolean).length} · {v.constellationCount} 命
+              Lv.{v.levelNumber} <Promotion levels={v.promote} /> {v.constellationCount} 命
             </p>
             <span className="flex gap-2 items-center">
-              <Heart size={14} />
-              {v.fetter} <Gem size={14} />
-              {fmtScore(v.score)}
+              <svg className="ap-fetter" viewBox="0 0 16 16" role="img" aria-label="好感度">
+                <path d="M8 14.2 2.6 8.8A3.3 3.3 0 0 1 8 4.4a3.3 3.3 0 0 1 5.4 4.4z" />
+              </svg>
+              {v.fetter} · 评分 {fmtScore(v.score)}
             </span>
           </div>
         </div>
@@ -469,11 +498,11 @@ function Details({ avatar: v }: { avatar: AvatarView }) {
             )
           }
         >
-          <Portrait name={w.name} rank={w.quality} url={w.icon} size={44} />
+          <Portrait name={w.name} rank={w.quality} url={w.icon} item size={44} />
           <span>
             <b>{w.name}</b>
             <small>
-              Lv.{w.levelNumber} · 精炼 {w.affix} · 突破 {w.promote.filter(Boolean).length}
+              Lv.{w.levelNumber} · 精炼 {w.affix} <Promotion levels={w.promote} />
             </small>
           </span>
         </Button>
@@ -503,7 +532,12 @@ function Details({ avatar: v }: { avatar: AvatarView }) {
               onClick={() => info(c.name, c.description)}
             >
               <Portrait name={String(i + 1)} url={c.icon} size={34} className="ap-skill" />
-              {c.activated ? <Check size={13} /> : <Lock size={13} />}
+              {!c.activated && (
+                <svg className="ap-lock" viewBox="0 0 16 16" aria-hidden="true">
+                  <rect x="3.5" y="7" width="9" height="7" rx="1.2" />
+                  <path d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2" />
+                </svg>
+              )}
             </Button>
           ))}
         </div>
@@ -511,7 +545,7 @@ function Details({ avatar: v }: { avatar: AvatarView }) {
       <Panel className="ap-properties">
         <Collapsible defaultOpen>
           <CollapsibleTrigger>
-            <Star size={16} />
+            <GameIcon name="avatarproperty" size={20} />
             角色属性
             <CollapsibleIndicator className="ml-auto" />
           </CollapsibleTrigger>
@@ -544,7 +578,7 @@ function Details({ avatar: v }: { avatar: AvatarView }) {
         </Collapsible>
       </Panel>
       <Panel>
-        <SectionTitle icon={Gem} title="圣遗物推荐属性" />
+        <SectionTitle title="圣遗物推荐属性" />
         <div className="ap-recs">
           {(
             [

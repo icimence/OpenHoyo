@@ -2,7 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { isPermissionGranted, requestPermission } from "@tauri-apps/plugin-notification";
 import { errText, type DailyNoteData, type UserDto } from "./api";
 import { useEffect, useRef, useState } from "react";
-import { Bell, ChevronRight, Coins, Compass, Droplets, Plus } from "lucide-react";
+import { Bell, ChevronRight, Plus } from "lucide-react";
 import {
   AdaptiveStepper,
   AdaptiveStepperDecrement,
@@ -218,7 +218,7 @@ function RoleReminders({ user, uid, change }: { user: UserDto; uid: string; chan
     const unavailable = kind === "home_coin" && snapshot?.max_home_coin === 0;
     return (
       <Panel key={kind} className="rm-group">
-        <SectionTitle icon={kind === "resin" ? Droplets : Coins} title={names[kind]}>
+        <SectionTitle icon={kind} title={names[kind]}>
           <Switch
             ariaLabel={names[kind] + "提醒"}
             checked={rule.enabled}
@@ -346,7 +346,7 @@ function RoleReminders({ user, uid, change }: { user: UserDto; uid: string; chan
         {resource("home_coin")}
       </div>
       <Panel>
-        <SectionTitle icon={Compass} title="探索派遣">
+        <SectionTitle icon="expedition" title="探索派遣">
           <Switch
             ariaLabel="探索派遣全部完成提醒"
             disabled={busy}

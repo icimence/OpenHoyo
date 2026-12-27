@@ -77,3 +77,30 @@
     grid-template-columns: 1fr;
   }
 }
+
+.ch-stars {
+  padding: 2px 6px;
+  background: #344867;
+  border-radius: 6px;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+[data-theme="dark"] .ch-stars {
+  background: transparent;
+}
+.ch-stars img {
+  opacity: 0.28;
+  filter: grayscale(1);
+}
+.ch-stars img.on {
+  opacity: 1;
+  filter: none;
+}
+.ch-medal {
+  color: var(--border-strong);
+  font-size: 16px;
+}
+.ch-medal.on {
+  color: var(--gold);
+}

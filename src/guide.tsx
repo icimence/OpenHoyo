@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { FolderOpen, Image, Snowflake, X } from "lucide-react";
+import { FolderOpen, Image, X } from "lucide-react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { onBackButtonPress } from "@tauri-apps/api/app";
 import { motion } from "motion/react";
@@ -116,7 +116,7 @@ function Setup({ status, onFinish }: { status: StaticStatus; onFinish: () => voi
           <Landscape />
           <div className="relative">
             <div className="flex gap-2 items-center mb-2 text-primary">
-              <Snowflake size={16} />
+              <img src="/app-icon.png" width={36} height={36} alt="" draggable={false} />
               FrostDance
             </div>
             <h1>欢迎使用霜舞工具箱</h1>

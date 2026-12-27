@@ -25,9 +25,9 @@ const point = (radius: number, degrees: number) => {
 };
 
 /**
- * Lays segments clockwise from 12 o'clock as round-capped arcs. Each arc is
- * shortened by the gap plus its own cap, so neighbouring pills keep an even
- * gap. Arcs too small for their caps collapse to a dot.
+ * Keep every slice proportional after reserving the gaps. If even one slice
+ * cannot contain its two round ends, use radial edges throughout the ring.
+ * A round dot would otherwise extend beyond a small slice into its neighbours.
  */
 export function buildDonut(
   segments: readonly DonutSegment[],
@@ -35,16 +35,20 @@ export function buildDonut(
 ) {
   const valid = segments.filter((segment) => Number.isFinite(segment.value) && segment.value > 0);
   const total = valid.reduce((sum, segment) => sum + segment.value, 0);
-  const capDegrees = ((thickness / 2) / radius) * (180 / Math.PI);
+  const capDegrees = Math.asin(Math.min(1, thickness / (2 * radius))) * (180 / Math.PI);
   const single = valid.length === 1;
-  let cursor = 0;
+  const spacing = single ? 0 : Math.min(Math.max(0, gap), 180 / Math.max(valid.length, 1));
+  const available = 360 - valid.length * spacing;
+  const rounded = valid.length > 1 && valid.every((s) => (s.value / total) * available > 2 * capDegrees);
+  const lineCap = rounded ? "round" : "butt";
+  const inset = rounded ? capDegrees : 0;
+  let cursor = spacing / 2;
   const placed: PlacedSegment[] = valid.map((segment) => {
     const share = total ? segment.value / total : 0;
-    const sweep = share * 360;
-    const inset = single ? 0 : gap / 2 + capDegrees;
+    const sweep = share * available;
     const start = cursor + inset;
-    const end = Math.max(start + 0.01, cursor + sweep - inset);
-    cursor += sweep;
+    const end = cursor + sweep - inset;
+    cursor += sweep + spacing;
     let path: string;
     if (single) {
       // A full ring needs two half arcs; one arc cannot start and end together.
@@ -58,5 +62,5 @@ export function buildDonut(
     }
     return { ...segment, share, path };
   });
-  return { placed, total };
+  return { placed, total, lineCap } as const;
 }

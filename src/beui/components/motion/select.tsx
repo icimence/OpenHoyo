@@ -696,6 +696,8 @@ export function SelectContent({ className, children }: SelectContentProps) {
 }
 
 export interface SelectItemProps {
+  /** Optional icon beside the searchable text label. */
+  leading?: ReactNode;
   /** Value reported when this option is picked. */
   value: string;
   /** Prevents picking this option. Default: false */
@@ -706,6 +708,7 @@ export interface SelectItemProps {
 }
 
 export function SelectItem({
+  leading,
   value,
   disabled = false,
   className,
@@ -755,7 +758,7 @@ export function SelectItem({
             instant={!glide}
           />
         ) : null}
-        <span className="flex min-w-0 flex-1 items-center gap-2">{children}</span>
+        <span className="flex min-w-0 flex-1 items-center gap-2">{leading}{children}</span>
         {selected ? <Check aria-hidden="true" className="h-3.5 w-3.5 shrink-0" /> : null}
       </button>
     </motion.div>

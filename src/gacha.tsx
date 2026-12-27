@@ -1,3 +1,4 @@
+import { GameIcon } from "./game-icon";
 import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useIsMobile } from "@/components/motion/animated-sidebar/use-is-mobile";
@@ -16,7 +17,6 @@ import {
   KeyRound,
   Link2,
   RefreshCw,
-  Sparkles,
   Trash2,
   Settings,
   UserRound,
@@ -60,7 +60,7 @@ const HistoryTab = lazy(() => import("./gacha-history"));
 const Collection = lazy(() => import("./gacha-collection"));
 const Countdown = lazy(() => import("./gacha-countdown"));
 const tabs = [
-  { value: "overview", label: "总览", icon: Sparkles },
+  { value: "overview", label: "总览" },
   { value: "analysis", label: "分析", icon: ChartNoAxesColumn },
   { value: "history", label: "历史", icon: History },
   { value: "avatar", label: "角色" },
@@ -314,7 +314,7 @@ export default function Gacha({ intent }: { intent: Route }) {
       ) : !stats ? (
         <Panel>
           <Empty
-            icon={Sparkles}
+            icon="gachalog"
             title={role && !archive ? "当前角色还没有祈愿记录" : "尚无本地记录"}
             hint={
               native
@@ -340,7 +340,18 @@ export default function Gacha({ intent }: { intent: Route }) {
         >
           <TabsList aria-label="祈愿记录分类">
             {tabs.map((t) => (
-              <TabsTrigger key={t.value} value={t.value} icon={t.icon && <t.icon size={16} />}>
+              <TabsTrigger
+                key={t.value}
+                value={t.value}
+                icon={
+                  !compact &&
+                  (t.value === "overview" ? (
+                    <GameIcon name="gachalog" size={19} />
+                  ) : (
+                    t.icon && <t.icon size={16} />
+                  ))
+                }
+              >
                 {t.label}
               </TabsTrigger>
             ))}

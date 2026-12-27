@@ -1,18 +1,8 @@
+import { GameIcon } from "./game-icon";
 import { useEffect, useRef, useState } from "react";
 import { isTauri } from "@tauri-apps/api/core";
 import { openUrl } from "@tauri-apps/plugin-opener";
-import {
-  Bell,
-  CalendarDays,
-  ChevronRight,
-  ClipboardList,
-  FileUp,
-  MessageSquare,
-  RefreshCw,
-  Sparkles,
-  Star,
-  UsersRound,
-} from "lucide-react";
+import { Bell, CalendarDays, ChevronRight, MessageSquare, RefreshCw } from "lucide-react";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/motion/tabs";
 import { api, errText, type HomeFeed, type WishSummary } from "./api";
 import { challenges, useHomeData } from "./home-data";
@@ -95,7 +85,7 @@ export function Home() {
                 <ChevronRight size={15} />
               </Button>
               <Button variant="secondary" onClick={() => navigate("gachalog", { action: "import" })}>
-                <FileUp size={15} />
+                <GameIcon name="gachalog" size={20} />
                 导入祈愿
               </Button>
             </div>
@@ -105,7 +95,7 @@ export function Home() {
       <div className={role ? "hm-primary" : "hm-guest"}>
         {role && (
           <Panel className="hm-note">
-            <SectionTitle icon={ClipboardList} title="今日便笺">
+            <SectionTitle icon="dailynote" title="今日便笺">
               <LinkButton onClick={() => navigate("dailynote")}>详情</LinkButton>
             </SectionTitle>
             {noteError && (
@@ -116,7 +106,10 @@ export function Home() {
             )}
             {note ? <DailyBoard note={note} /> : !noteError && <Busy label="正在同步便笺" />}
             <div className="hm-foot fd-caption">
-              <span>{note ? "质变仪 · " + transformerText(note, now) : "尚未同步"}</span>
+              <span className="inline-flex items-center gap-1">
+                {note && <GameIcon name="transformer" size={18} />}
+                {note ? "质变仪 · " + transformerText(note, now) : "尚未同步"}
+              </span>
               {note && <span>{clock(note.fetched_at_ms)} 更新</span>}
             </div>
           </Panel>
@@ -128,7 +121,7 @@ export function Home() {
         <section className="fd-stack">
           <SectionTitle title="本期挑战" />
           <div className="hm-challenges">
-            {challenges.map(({ kind, name, page, icon }) => {
+            {challenges.map(({ kind, name, page }) => {
               const entry = data.records[kind];
               const summary = entry?.data;
               const caption = entry?.error
@@ -150,7 +143,7 @@ export function Home() {
                   onClick={() => navigate(page)}
                   title={entry?.error || summary?.caption}
                 >
-                  <img src={`/icons/nav/${icon}.png`} alt="" />
+                  <GameIcon name={page} size={44} />
                   <span className="hm-cycle-text">
                     <span>{name}</span>
                     <strong>{summary?.value ?? "—"}</strong>
@@ -184,7 +177,7 @@ function Shortcuts({ data }: { data: Data }) {
   return (
     <div className="fd-actions hm-quick">
       <Button variant="secondary" onClick={() => navigate("avatarproperty")}>
-        <UsersRound size={16} />
+        <GameIcon name="avatarproperty" size={20} />
         我的角色
       </Button>
       {data.role && (
@@ -192,7 +185,7 @@ function Shortcuts({ data }: { data: Data }) {
           variant="secondary"
           onClick={() => navigate("gachalog", { action: "import", archiveUid: data.archive?.uid })}
         >
-          <FileUp size={16} />
+          <GameIcon name="gachalog" size={20} />
           导入祈愿
         </Button>
       )}
@@ -225,7 +218,7 @@ function Pity({ data }: { data: Data }) {
     .at(-1);
   return (
     <Panel className="hm-pity">
-      <SectionTitle title="保底计数" icon={Sparkles}>
+      <SectionTitle title="保底计数" icon="gachalog">
         <LinkButton onClick={() => navigate("gachalog", { archiveUid: archive?.uid })}>祈愿记录</LinkButton>
       </SectionTitle>
       {!role && archive && (
@@ -241,14 +234,8 @@ function Pity({ data }: { data: Data }) {
         <div className="hm-pity-list">
           <div>
             <span>{role && "UID " + role.game_uid}</span>
-            <span>
-              <Star size={12} />
-              五星
-            </span>
-            <span>
-              <Star size={12} />
-              四星
-            </span>
+            <span>五星</span>
+            <span>四星</span>
           </div>
           {entries.map(([name, w]) => (
             <div key={name}>
@@ -278,7 +265,7 @@ function Pity({ data }: { data: Data }) {
         <Busy label="正在读取祈愿存档" />
       ) : (
         <Empty
-          icon={Sparkles}
+          icon="gachalog"
           title={role ? "此角色还没有祈愿记录" : "还没有本地祈愿记录"}
           hint="导入 UIGF 文件或刷新记录，查看各卡池的保底进度。"
         >

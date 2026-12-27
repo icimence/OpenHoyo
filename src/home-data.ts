@@ -22,9 +22,9 @@ const feeds = new Map<boolean, { data: HomeFeed; fetched: number }>();
 const cycles = new Map<string, { data?: CycleSummary; expires: number }>();
 const ttl = 600_000;
 export const challenges = [
-  { kind: "abyss", page: "spiralabyss", name: "深境螺旋", icon: "SpiralAbyss" },
-  { kind: "theater", page: "rolecombat", name: "幻想真境剧诗", icon: "RoleCombat" },
-  { kind: "hard", page: "hardchallenge", name: "幽境危战", icon: "HardChallenge" },
+  { kind: "abyss", page: "spiralabyss", name: "深境螺旋" },
+  { kind: "theater", page: "rolecombat", name: "幻想真境剧诗" },
+  { kind: "hard", page: "hardchallenge", name: "幽境危战" },
 ] as const;
 type Kind = (typeof challenges)[number]["kind"];
 function summarize(kind: Kind, items: unknown[]) {

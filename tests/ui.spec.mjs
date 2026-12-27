@@ -139,6 +139,7 @@ test("设置、动效偏好和提醒编辑", async ({ page }) => {
 test("未登录、首次启动与登录窗口", async ({ page }) => {
   const errors = await launch(page, { guide: true, guest: true, empty: true });
   await expect(page.getByText("选择数据文件夹")).toBeVisible();
+  await expect(page.locator(".fd-welcome-sky img")).toHaveAttribute("src", "/app-icon.png");
   await capture(page, "guide");
   await button(page, "使用此位置").click();
   await page.getByRole("switch", { name: "保存到本地" }).click();

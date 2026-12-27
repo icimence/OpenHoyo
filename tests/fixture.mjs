@@ -42,7 +42,9 @@ export async function launch(page, options = {}) {
       current_expedition_num: 5,
       max_expedition_num: 5,
       fetched_at_ms: Date.now(),
-      expeditions: [0, 0, 9950, 21304, 35580].map((left) => ({
+      expeditions: [0, 0, 9950, 21304, 35580].map((left, i) => ({
+        avatar_side_icon:
+          "https://test.mihoyo.com/side/" + encodeURIComponent(["温迪", "可莉", "琴", "钟离", "刻晴"][i]),
         status: left ? "Ongoing" : "Finished",
         remained_time: left,
       })),
@@ -93,6 +95,16 @@ export async function launch(page, options = {}) {
       avatars: [],
       weapons: [],
     };
+    if (opts.smallSlice) {
+      stats.total_count += 2798 - stats.avatar_wish.total_count;
+      Object.assign(stats.avatar_wish, {
+        total_count: 2798,
+        total_orange: 45,
+        total_purple: 322,
+        total_blue: 2431,
+        orange_percent: 45 / 2798,
+      });
+    }
     const names = ["温迪", "可莉", "琴", "迪卢克", "钟离", "甘雨", "魈", "刻晴", "胡桃", "七七"];
     const weapons = ["天空之翼", "四风原典", "天空之刃", "天空之卷", "天空之傲"];
     stats.weapon_wish.orange_list = stats.weapon_wish.orange_list.map((o, i) => ({
@@ -217,6 +229,7 @@ export async function launch(page, options = {}) {
       actived_constellation_num: 2,
       rarity: 5,
       icon: "https://test.mihoyo.com/" + encodeURIComponent(name),
+      side_icon: "https://test.mihoyo.com/side/" + encodeURIComponent(name),
       weapon: { name: "天空之翼", type: 12, rarity: 5, level: 90, affix_level: 1, desc: "武器说明" },
     }));
     const avatarData = {
@@ -331,10 +344,10 @@ export async function launch(page, options = {}) {
             normal_skill_rank: [],
             floors: [9, 10, 11, 12].map((index) => ({
               index,
-              star: 9,
+              star: opts.partialStars ? 8 : 9,
               max_star: 9,
               settle_time: now - 50,
-              levels: [{ index: 1, star: 3, max_star: 3, battles: [] }],
+              levels: [{ index: 1, star: opts.partialStars ? 2 : 3, max_star: 3, battles: [] }],
             })),
           };
         if (kind === "theater")
@@ -342,7 +355,20 @@ export async function launch(page, options = {}) {
             schedule,
             has_data: true,
             stat: { max_round_id: 10 - i, difficulty_id: 4, medal_num: 8, coin_num: 460, rent_cnt: 1 },
-            detail: { fight_statistics: { total_use_time: 480 }, backup_avatars: [], rounds_data: [] },
+            detail: {
+              fight_statistics: { total_use_time: 480 },
+              backup_avatars: [],
+              rounds_data: opts.partialStars
+                ? [true, false].map((is_get_medal, j) => ({
+                    round_id: j + 1,
+                    is_get_medal,
+                    finish_time: now,
+                    avatars: [],
+                    enemies: [],
+                    choice_cards: [],
+                  }))
+                : [],
+            },
           };
         return {
           schedule,
@@ -388,7 +414,7 @@ export async function launch(page, options = {}) {
     window.__TAURI_INTERNALS__ = {
       convertFileSrc: (path) =>
         path.startsWith("u/")
-          ? "/gacha-icons/" + path.split("/").at(-1) + ".webp"
+          ? "/gacha-icons/" + path.split("/").at(-1) + ".webp" + (path.includes("/side/") ? "?side" : "")
           : "/gacha-icons/" + encodeURIComponent(path.slice(5)) + ".webp",
       metadata: { currentWindow: { label: "main" }, currentWebview: { label: "main" } },
       transformCallback(cb) {

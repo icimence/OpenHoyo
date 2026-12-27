@@ -1,3 +1,4 @@
+import { GameIcon, type GameIconName } from "./game-icon";
 import { type ReactNode } from "react";
 import { DonutChart, DonutChartCenter, DonutChartPlot } from "@/components/charts/donut-chart";
 import { PullToRefresh } from "@/components/motion/pull-to-refresh";
@@ -64,7 +65,7 @@ function Resource({
   color,
 }: {
   name: string;
-  icon: string;
+  icon: GameIconName;
   value: number;
   max: number;
   caption: string;
@@ -74,7 +75,7 @@ function Resource({
     <div className="dn-resource">
       <div className="fd-row">
         <span>
-          <img src={icon} alt="" />
+          <GameIcon name={icon} size={24} />
           {name}
         </span>
         <b>
@@ -119,7 +120,7 @@ export function DailyBoard({ note }: { note: DailyNoteData }) {
             <DonutChartCenter>
               {(segment) => (
                 <>
-                  <img src="/icons/ui/UI_ItemIcon_106.png" alt="" />
+                  <GameIcon name="resin" size={32} />
                   <strong>
                     <DigitSwap value={segment?.value ?? note.current_resin} />
                   </strong>
@@ -135,7 +136,7 @@ export function DailyBoard({ note }: { note: DailyNoteData }) {
       <div className="dn-grid">
         <Resource
           name="洞天宝钱"
-          icon="/icons/ui/UI_ItemIcon_204.png"
+          icon="home_coin"
           color="var(--gold)"
           value={note.current_home_coin}
           max={note.max_home_coin}
@@ -143,7 +144,7 @@ export function DailyBoard({ note }: { note: DailyNoteData }) {
         />
         <Resource
           name="每日委托"
-          icon="/icons/ui/UI_MarkQuest_Events_Proce.png"
+          icon="task"
           color="var(--purple)"
           value={data.done}
           max={data.total}
@@ -151,7 +152,7 @@ export function DailyBoard({ note }: { note: DailyNoteData }) {
         />
         <Resource
           name="周本减免"
-          icon="/icons/ui/UI_MarkTower.png"
+          icon="weekly"
           color="var(--blue)"
           value={note.remain_resin_discount_num}
           max={note.resin_discount_num_limit}
@@ -159,7 +160,7 @@ export function DailyBoard({ note }: { note: DailyNoteData }) {
         />
         <Resource
           name="探索派遣"
-          icon="/icons/nav/DailyNote.png"
+          icon="dailynote"
           color="var(--teal)"
           value={data.finished}
           max={note.current_expedition_num}

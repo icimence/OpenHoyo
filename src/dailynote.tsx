@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Bell, BookOpen, MapPin, Timer } from "lucide-react";
+import { Bell } from "lucide-react";
 import { type DailyNoteData, errText, type GameRoleDto, type UserDto } from "./api";
 import {
   Button,
@@ -27,7 +27,7 @@ export default function DailyNote() {
   ) : (
     <>
       <Heading title="实时便笺" />
-      <LoginRequired feature="实时便笺" missingRole={!!user} login={openAccounts} />
+      <LoginRequired icon="dailynote" feature="实时便笺" missingRole={!!user} login={openAccounts} />
     </>
   );
 }
@@ -156,7 +156,7 @@ function DailyDetails({ note }: { note: DailyNoteData }) {
     <div className="dn-more">
       <div className="fd-stack">
         <div>
-          <SectionTitle title="魔神任务" icon={BookOpen} />
+          <SectionTitle title="魔神任务" icon="archon" />
           <p>
             {quest?.list.length
               ? quest.list.map((q) => `${q.chapter_num} ${q.chapter_title}`).join(" · ")
@@ -166,12 +166,12 @@ function DailyDetails({ note }: { note: DailyNoteData }) {
           </p>
         </div>
         <div>
-          <SectionTitle title="参量质变仪" icon={Timer} />
+          <SectionTitle title="参量质变仪" icon="transformer" />
           <p>{transformerText(note, now)}</p>
         </div>
       </div>
       <div>
-        <SectionTitle title="探索派遣" icon={MapPin}>
+        <SectionTitle title="探索派遣" icon="expedition">
           <small className="fd-caption">
             已派遣 {note.current_expedition_num} / {note.max_expedition_num}
           </small>
