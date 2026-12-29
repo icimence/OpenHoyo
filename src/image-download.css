@@ -1,0 +1,83 @@
+.dl-overview {
+  display: grid;
+  gap: 9px;
+  background: var(--muted);
+  padding: 14px 16px;
+  border-radius: 14px;
+}
+.dl-overview .fd-row {
+  flex-wrap: wrap;
+  gap: 5px 12px;
+}
+.dl-overview b {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-weight: 550;
+}
+.dl-overview strong {
+  font-size: 17px;
+  color: var(--primary);
+}
+.dl-overview .fd-meter {
+  height: 8px;
+  background: var(--background);
+}
+.dl-progress .fd-row b {
+  font-size: 13px;
+}
+.dl-progress,
+.dl-overview {
+  min-width: 0;
+}
+.dl-progress {
+  margin-block: 10px;
+}
+.dl-progress small {
+  overflow-wrap: anywhere;
+}
+.dl-layout {
+  display: grid;
+  grid-template-areas: "storage" "downloads" "folder";
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--gap);
+}
+.dl-folder {
+  grid-area: folder;
+}
+.dl-storage {
+  grid-area: storage;
+}
+.dl-control {
+  grid-area: downloads;
+}
+@media (min-width: 1040px) {
+  .dl-layout {
+    grid-template-areas: "storage downloads" "folder downloads";
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.18fr);
+    align-items: start;
+    grid-template-rows: auto 1fr;
+  }
+}
+.dl-footer {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 12px;
+}
+@media (max-width: 460px) {
+  .dl-overview {
+    padding: 12px;
+  }
+  .dl-overview strong {
+    font-size: 16px;
+  }
+  .fd-welcome-body {
+    gap: 14px;
+  }
+  .dl-footer > button {
+    min-height: 48px;
+  }
+}

@@ -17,6 +17,7 @@ import { abyssSummary, theaterSummary, hardSummary, type CycleSummary } from "./
 import { homePools, poolExpiry } from "./home-pools.mjs";
 import { cachedDailyNote, DAILY_NOTE_TTL, loadDailyNote } from "./daily-note-data";
 import { isRiskError } from "./verify";
+import { useCultivation } from "./cultivation-data";
 
 const feeds = new Map<boolean, { data: HomeFeed; fetched: number }>();
 const cycles = new Map<string, { data?: CycleSummary; expires: number }>();
@@ -41,6 +42,7 @@ function problem(label: string, e: unknown) {
 
 export function useHomeData() {
   const { user, role } = useAccount();
+  const cultivation = useCultivation(user?.id, role?.game_uid, true);
   const oversea = user?.is_oversea ?? false;
   const alive = useAlive();
   const active = () => alive.current;
@@ -195,7 +197,7 @@ export function useHomeData() {
     setRefreshing(true);
     console.info("[home]", force ? "手动刷新" : "同步首页");
     try {
-      const done = await Promise.all([loadStats(), loadRole(force), loadFeed(force)]);
+      const done = await Promise.all([loadStats(), loadRole(force), loadFeed(force), force ? cultivation.refresh() : true]);
       const ok = !done.includes(false);
       if (active()) console.info("[home]", ok ? "同步结束" : "部分数据未同步");
       return ok;
@@ -225,6 +227,7 @@ export function useHomeData() {
 
   return {
     refreshing,
+    cultivation,
     refresh,
     note,
     noteError,

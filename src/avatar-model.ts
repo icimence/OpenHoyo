@@ -268,19 +268,31 @@ function extraLevels(detail: DetailedCharacter, combatSkills: { name: string }[]
     if (!c.is_actived) {
       continue;
     }
-    const m = /(.+?)的技能等级提升(\d+)级/.exec(plainText(c.effect));
+    const m = /(.+?)的技能等级提升(\d+)级/.exec(plainText(c.effect ?? ""));
     if (m) {
-      const idx = combatSkills.findIndex((s) => m[1].endsWith(s.name));
+      const idx = combatSkills.findIndex((s) => !!s.name && m[1].endsWith(s.name));
       if (idx >= 0) {
         extras.set(idx, (extras.get(idx) ?? 0) + Number(m[2]));
       }
     }
   }
   // 达达利亚固有天赋「诸武精通」：普通攻击等级 +1（原版按固有天赋 GroupId 3323 判定）
-  if (detail.base.id === TARTAGLIA_ID) {
+  if (Number(detail.base.id) === TARTAGLIA_ID) {
     extras.set(0, (extras.get(0) ?? 0) + 1);
   }
   return extras;
+}
+
+/** 战绩显示的是加成后的天赋，面板和养成计划都需要还原基础等级。 */
+export function combatTalents(detail: DetailedCharacter) {
+  const combat = (detail.skills ?? []).filter(
+    (s) => Number(s.skill_type) === 1 && !plainText(s.desc ?? "").startsWith("替代冲刺"),
+  );
+  const extras = extraLevels(detail, combat);
+  return combat.map((skill, i) => {
+    const extra = extras.get(i) ?? 0;
+    return { skill, extra, base: Number(skill.level) - extra };
+  });
 }
 
 export function buildAvatarViews(dto: AvatarPropertyDto): AvatarView[] {
@@ -311,14 +323,7 @@ export function buildAvatarViews(dto: AvatarPropertyDto): AvatarView[] {
     const rec = detail.recommend_relic_property?.recommend_properties ?? {};
     const recommendedSubs = rec.sub_property_list ?? [];
 
-    // 战斗天赋：skill_type=1 且不是替代冲刺（对应 CompositeSkillsNoInherents）
-    const combat = (detail.skills ?? []).filter(
-      (s) => s.skill_type === 1 && !plainText(s.desc).startsWith("替代冲刺"),
-    );
-    const extras = extraLevels(detail, combat);
-    const skills: SkillView[] = combat.map((s, i) => {
-      const extra = extras.get(i) ?? 0;
-      const base = s.level - extra;
+    const skills: SkillView[] = combatTalents(detail).map(({ skill: s, extra, base }) => {
       return {
         name: s.name,
         icon: officialUrl(s.icon),

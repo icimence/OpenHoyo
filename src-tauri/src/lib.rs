@@ -17,6 +17,7 @@
 mod commands;
 mod constants;
 mod cookie;
+mod cultivation;
 mod daily_note;
 mod device_fp;
 mod ds;
@@ -99,7 +100,11 @@ pub fn run() {
             );
             // 目录暂不可用时仍显示窗口，允许用户接回磁盘后重试。
             if let Err(e) = startup::prepare(app.handle()) {
-                log::warn!("[startup] 等待恢复原数据 retcode={} message={}", e.code, e.message);
+                log::warn!(
+                    "[startup] 等待恢复原数据 retcode={} message={}",
+                    e.code,
+                    e.message
+                );
             }
             Ok(())
         })
@@ -137,11 +142,14 @@ pub fn run() {
             commands::chronicle_refresh,
             commands::avatar_property_refresh,
             commands::avatar_property_cache,
+            cultivation::cultivation_list,
+            cultivation::cultivation_change,
             feedback::feedback_submit,
             update::update_notice,
             update::update_notes,
             update::android_update_download,
             static_res::static_res_status,
+            static_res::static_res_estimate,
             static_res::static_res_activity,
             static_res::static_res_set_enabled,
             static_res::static_res_download,

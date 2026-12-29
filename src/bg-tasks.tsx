@@ -8,6 +8,7 @@ import { Button, Loader, Meter } from "./components";
 import { api, type GroupProgress } from "./api";
 import { fmtBytes } from "./static-res";
 import { toast } from "./ui";
+import { navigate } from "./session";
 
 interface Item {
   name: string;
@@ -21,6 +22,9 @@ let running = false;
 let sawWork = false;
 
 const jobs = store<Item[]>([]);
+export function useImageActivity() {
+  return jobs.useValue();
+}
 
 export function DownloadRow({ name, progress: p }: { name: string; progress?: GroupProgress }) {
   const amount =
@@ -62,6 +66,7 @@ export function BackgroundTasks() {
         {data.map((it) => (
           <DownloadRow key={it.progress.key} {...it} />
         ))}
+        <Button variant="secondary" onClick={() => navigate("setting", { tab: "storage" })}>查看下载进度</Button>
       </PopoverContent>
     </Popover>
   ) : null;
@@ -81,8 +86,10 @@ function finish(): void {
   render();
   const bytes = list.reduce((s, i) => s + i.progress.bytes, 0);
   const failed = list.reduce((s, i) => s + i.progress.failed, 0);
-  if (failed > 0) {
-    toast(`图像资源同步完成，${failed} 个文件未下载成功，显示时会自动重试`, "info");
+  if (list.some(i => i.progress.state === "cancelled")) {
+    toast("下载已停止，已保存的图片可继续使用");
+  } else if (failed > 0 || list.some(i => i.progress.state === "failed")) {
+    toast(`${failed} 张图片未下载成功，请在设置中重试`, "info");
   } else if (bytes > 0) {
     toast(`图像资源已更新（新增 ${fmtBytes(bytes)}）`, "success");
   }

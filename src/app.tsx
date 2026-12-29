@@ -40,12 +40,12 @@ import { Home } from "./home";
 const Gacha = lazy(() => import("./gacha"));
 const DailyNote = lazy(() => import("./dailynote"));
 const Characters = lazy(() => import("./avatarproperty"));
+const Cultivation = lazy(() => import("./cultivation"));
 const Chronicle = lazy(() => import("./chronicle-page"));
 const SettingsPage = lazy(() => import("./settings"));
 
 // 原神的导航图标有固定游戏含义。桌面、紧凑栏和手机导航共用原始资源与顺序。
-type NavId = Page | "cultivation";
-const pages: Record<NavId, string> = {
+const pages: Record<Page, string> = {
   announcement: "主页",
   gachalog: "祈愿记录",
   dailynote: "实时便笺",
@@ -56,7 +56,7 @@ const pages: Record<NavId, string> = {
   hardchallenge: "幽境危战",
   setting: "设置",
 };
-const groups: [string, NavId[]][] = [
+const groups: [string, Page[]][] = [
   ["", ["announcement"]],
   ["工具", ["gachalog", "dailynote", "avatarproperty", "cultivation"]],
   ["周期", ["spiralabyss", "rolecombat", "hardchallenge"]],
@@ -84,13 +84,12 @@ function Navigation() {
   const { page } = route.useValue();
   const { open: full } = useAnimatedSidebar();
   const { user, role } = useAccount();
-  function item(id: NavId) {
+  function item(id: Page) {
     const label = pages[id];
     return (
       <AnimatedSidebarMenuItem key={id}>
         <AnimatedSidebarMenuButton
           className="fd-nav-item"
-          disabled={id === "cultivation"}
           icon={
             id === "setting" ? (
               <SettingsGlyph />
@@ -99,9 +98,7 @@ function Navigation() {
             )
           }
           isActive={id === page}
-          onSelect={() => {
-            if (id !== "cultivation") navigate(id);
-          }}
+          onSelect={() => navigate(id)}
         >
           {label}
         </AnimatedSidebarMenuButton>
@@ -137,14 +134,14 @@ function Navigation() {
         <Button
           variant="ghost"
           className="fd-account-btn"
-          aria-label={user && full ? undefined : user ? "管理账号与角色" : "登录米游社"}
+          aria-label={full ? undefined : user ? "管理账号与角色" : "登录米游社"}
           title={user ? "管理账号与角色" : "登录米游社"}
           onClick={openAccounts}
         >
           {user ? (
             <Portrait size={34} url={user.avatar} fallbackUrl={role?.avatar} name={user.nickname || "我"} />
           ) : (
-            <span className="fd-guest">-</span>
+            <span className="fd-guest" aria-hidden>-</span>
           )}
           {full && (
             <>
@@ -212,6 +209,8 @@ function PageContent({ current }: { current: Route }) {
       return <DailyNote />;
     case "avatarproperty":
       return <Characters />;
+    case "cultivation":
+      return <Cultivation avatarId={current.avatarId} />;
     case "setting":
       return <SettingsPage initial={current.tab} />;
     case "spiralabyss":
@@ -349,7 +348,7 @@ function AppDestinations({ page, challenge }: { page: Page; challenge: Challenge
   return (
     <nav className="mob-nav" aria-label="主导航">
       {items.map(([id, name]) => {
-        const active = page === id;
+        const active = page === id || (id === "avatarproperty" && page === "cultivation");
         return (
           <Button
             key={name}
@@ -417,6 +416,22 @@ function MobileShell() {
   return (
     <div className="mob-shell" data-settings={page === "setting"}>
       <AppBar page={page} />
+      {(page === "avatarproperty" || page === "cultivation") && (
+        <Tabs<"avatarproperty" | "cultivation">
+          variant="underline"
+          className="mob-challenges mob-characters"
+          value={page}
+          onValueChange={(v) => navigate(v)}
+        >
+          <TabsList aria-label="角色工具">
+            {(["avatarproperty", "cultivation"] as const).map(id => (
+              <TabsTrigger key={id} value={id} icon={<GameIcon name={id} size={20} />}>
+                {pages[id]}
+              </TabsTrigger>
+            ))}
+          </TabsList>
+        </Tabs>
+      )}
       {isChallenge(page) && (
         <Tabs<Challenge>
           variant="underline"

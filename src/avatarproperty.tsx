@@ -45,7 +45,8 @@ import { api, errText } from "./api";
 import { img } from "./img";
 import { fetchWithVerification } from "./verify";
 import { openAccounts } from "./account";
-import { useAccount } from "./session";
+import { navigate, useAccount } from "./session";
+import { recordProgress } from "./cultivation-data";
 import { copyText } from "./clipboard";
 import { openDialog, toast } from "./ui";
 import {
@@ -109,6 +110,7 @@ function Roster({ id, uid }: { id: number; uid: string }) {
 
   useEffect(() => {
     let active = true;
+    refreshed.current = false;
     void api
       .avatarPropertyCache(id, uid)
       .then((cached) => {
@@ -140,11 +142,12 @@ function Roster({ id, uid }: { id: number; uid: string }) {
     try {
       const dto = await fetchWithVerification(
         id,
-        (ch) => api.avatarPropertyRefresh(id, uid, ch),
+        (ch) => api.avatarPropertyRefresh(id, uid, ch, true),
         () => alive.current,
       );
       if (!alive.current) return;
       const data = buildAvatarViews(dto);
+      void recordProgress(id, uid, dto).catch(e => console.warn("[cultivation] 更新计划进度失败", errText(e)));
       refreshed.current = true;
       setLoading(false);
       setViews(data);
@@ -507,6 +510,10 @@ function Details({ avatar: v }: { avatar: AvatarView }) {
           </span>
         </Button>
         <div className="fd-actions">
+          <Button variant="secondary" onClick={() => navigate("cultivation", { avatarId: v.id })}>
+            <GameIcon name="cultivation" size={20} />
+            制定养成目标
+          </Button>
           {v.skills.map((s) => (
             <Button
               key={s.name}

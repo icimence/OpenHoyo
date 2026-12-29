@@ -18,6 +18,7 @@ export async function launch(page, options = {}) {
       game_uid: "100000001",
       nickname: "星落",
       region_name: "天空岛",
+      region: "cn_gf01",
       level: 60,
       game_biz: "hk4e_cn",
       avatar: null,
@@ -221,7 +222,7 @@ export async function launch(page, options = {}) {
       up_purple: [{ name: "安柏", count: 1, rank_type: 4 }],
     }));
     const avatarList = names.map((name, i) => ({
-      id: i + 1,
+      id: [10000022, 10000029, 10000003, 10000016, 10000030, 10000037, 10000026, 10000042, 10000046, 10000035][i],
       name,
       level: 90 - i,
       element: ["Anemo", "Pyro", "Anemo", "Pyro", "Geo", "Cryo", "Anemo", "Electro", "Pyro", "Cryo"][i],
@@ -230,7 +231,7 @@ export async function launch(page, options = {}) {
       rarity: 5,
       icon: "https://test.mihoyo.com/" + encodeURIComponent(name),
       side_icon: "https://test.mihoyo.com/side/" + encodeURIComponent(name),
-      weapon: { name: "天空之翼", type: 12, rarity: 5, level: 90, affix_level: 1, desc: "武器说明" },
+      weapon: { id: 15501, name: "天空之翼", type: 12, rarity: 5, level: 90, affix_level: 1, desc: "武器说明" },
     }));
     const avatarData = {
       list: { list: avatarList },
@@ -268,6 +269,18 @@ export async function launch(page, options = {}) {
         })),
       },
     };
+    if (opts.training) {
+      avatarList[0].level = 80;
+      avatarList[0].weapon.level = 70;
+      avatarList[0].promote_level = 5;
+      avatarData.detail.list[0].skills.forEach((s, i) => {
+        s.skill_id = [10221, 10224, 10225][i];
+        s.level = [6, 7, 8][i];
+      });
+    }
+    window.avatarData = avatarData;
+    window.plans = {};
+    let revision = 0;
     const reminders = {
       settings: {
         resin: { enabled: true, thresholds: [{ value: 180, enabled: true }] },
@@ -283,13 +296,21 @@ export async function launch(page, options = {}) {
       data_dir: "C:\\FrostDance\\Data",
       is_default_dir: true,
       enabled: false,
+      preload: opts.downloads ? ["wiki", "records"] : ["wiki"],
+      paused: false,
       cache_files: 0,
       cache_bytes: 0,
       downloading: false,
       groups: [
         { key: "wiki", name: "角色与武器图标", description: "祈愿记录与角色列表使用的图像", fulfilled_at: 0 },
+        ...(opts.downloads ? [{ key: "records", name: "角色、装备与战绩图片", description: "天赋、命座与圣遗物", fulfilled_at: 0 }] : []),
       ],
     };
+    const estimate = opts.sizePreview ?? [
+      { key: "wiki", total: 100, cached: 20, total_bytes: 10 * 1048576, remaining_bytes: 8 * 1048576 },
+      ...(opts.downloads ? [{ key: "records", total: 400, cached: 0, total_bytes: 40 * 1048576, remaining_bytes: 40 * 1048576 }] : []),
+    ];
+    window.downloadBatches = [];
     const feed = {
       announcement_error: null,
       pools: [
@@ -404,7 +425,9 @@ export async function launch(page, options = {}) {
     const callbacks = new Map();
     const listeners = new Map();
     const later = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-    window.emitTest = (event, payload) => callbacks.get(listeners.get(event))?.({ event, payload });
+    window.emitTest = (event, payload) => {
+      for (const cb of listeners.get(event) ?? []) callbacks.get(cb)?.({ event, payload });
+    };
     if (opts.large) stats.total_count = 24000;
     if (opts.unknown) stats.avatar_wish.total_unknown = 1;
     let signedIn = !opts.guest;
@@ -413,7 +436,7 @@ export async function launch(page, options = {}) {
     window.__TAURI_EVENT_PLUGIN_INTERNALS__ = { unregisterListener() {} };
     window.__TAURI_INTERNALS__ = {
       convertFileSrc: (path) =>
-        path.startsWith("u/")
+        path.includes("e20200928calculate/") ? "" : path.startsWith("u/")
           ? "/gacha-icons/" + path.split("/").at(-1) + ".webp" + (path.includes("/side/") ? "?side" : "")
           : "/gacha-icons/" + encodeURIComponent(path.slice(5)) + ".webp",
       metadata: { currentWindow: { label: "main" }, currentWebview: { label: "main" } },
@@ -438,9 +461,31 @@ export async function launch(page, options = {}) {
           case "reminder_test":
             return;
           case "avatar_property_cache":
-            return { data: avatarData, updated_at: Date.now() };
+            return { data: structuredClone(avatarData), updated_at: Date.now() - (window.staleTraining ? 500000 : 0) };
           case "avatar_property_refresh":
-            return avatarData;
+            if (window.syncFailed) throw { code: -1, message: "角色同步失败" };
+            if (window.finishTraining) {
+              avatarData.list.list[0].level = 90;
+              avatarData.detail.list[0].skills.forEach(s => { s.level = 10; });
+              window.staleTraining = false;
+            }
+            return structuredClone(avatarData);
+          case "cultivation_list":
+            return structuredClone(window.plans[args.userId + ":" + args.gameUid] ?? []);
+          case "cultivation_change": {
+            const key = args.userId + ":" + args.gameUid;
+            const plans = window.plans[key] ?? [];
+            const target = args.target;
+            const old = plans.find(p => p.target.avatar_id === target.avatar_id && p.target.element === target.element);
+            if ((old?.revision ?? 0) !== args.expected) throw { code: -8, message: "计划已变化" };
+            const rest = plans.filter(p => p !== old);
+            if (args.action !== "remove") rest.unshift({
+              target, revision: ++revision, completed_at: args.action === "complete" ? Date.now() : null,
+              weapon_done: args.action !== "save" && !!target.weapon,
+            });
+            window.plans[key] = rest;
+            return structuredClone(rest);
+          }
           case "gacha_countdown":
             return [...names, ...weapons].map((name, i) => ({
               name,
@@ -455,19 +500,55 @@ export async function launch(page, options = {}) {
             return;
           case "static_res_set_enabled":
             status.enabled = args.enabled;
+            status.paused = false;
+            if (args.groups) status.preload = args.groups;
             return;
-          case "static_res_download":
-            return args.groups.map((key) => ({ key, done: 1, total: 1, failed: 0, bytes: 123, state: "done" }));
+          case "static_res_estimate":
+            return structuredClone(estimate);
+          case "static_res_activity":
+            return { downloading: status.downloading, items: [] };
+          case "static_res_cancel":
+            status.paused = true;
+            return;
+          case "static_res_download": {
+            window.downloadBatches.push(args.groups);
+            status.downloading = true;
+            for (const key of args.groups) {
+              const g = estimate.find(x => x.key === key);
+              window.emitTest("static://progress", { key, done: g.cached, total: g.total, failed: 0, bytes: 0,
+                state: "running", message: "" });
+            }
+            if (opts.downloads) await later(1300);
+            const results = args.groups.map(key => {
+              const g = estimate.find(x => x.key === key);
+              const failed = !!opts.failedDownload && key === "records" && window.downloadBatches.length === 1;
+              const bytes = status.paused ? 0 : g.remaining_bytes;
+              if (!status.paused) {
+                g.cached = g.total - Number(failed);
+                g.remaining_bytes = failed ? 104858 : 0;
+                status.cache_bytes += bytes - g.remaining_bytes;
+              }
+              const row = { key, done: g.cached, total: g.total, failed: Number(failed), bytes,
+                state: status.paused ? "cancelled" : failed ? "failed" : "done", message: "" };
+              window.emitTest("static://progress", row);
+              return row;
+            });
+            status.cache_files = estimate.reduce((n, e) => n + e.cached, 0);
+            status.downloading = false;
+            window.emitTest("static://idle");
+            return results;
+          }
           case "plugin:app|register_listener":
             window.back = () => callbacks.get(args.handler.id)({ message: {}, index: backIndex++ });
             return;
           case "plugin:app|version":
             return "0.2.9";
           case "plugin:event|listen":
-            listeners.set(args.event, args.handler);
+            if (!listeners.has(args.event)) listeners.set(args.event, new Set());
+            listeners.get(args.event).add(args.handler);
             return args.handler;
           case "plugin:event|unlisten":
-            listeners.delete(args.event);
+            listeners.get(args.event)?.delete(args.eventId);
             return;
           case "uigf_import":
             window.emitTest("uigf://progress", { uid: role.game_uid, processed: 42, total: 84 });
@@ -494,7 +575,7 @@ export async function launch(page, options = {}) {
               throw { code: -62, message: "请恢复原来的 users.db" };
             return;
           case "static_res_status":
-            return status;
+            return structuredClone(status);
           case "static_res_activity":
             return { downloading: false, items: [] };
           case "list_users":

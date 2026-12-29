@@ -39,7 +39,7 @@
 - 紧凑窗口使用有文字和图标的底部导航，宽度达到 600 dp 后改为常驻导航轨。形态随应用窗口变化，参考 [Android 导航栏](https://developer.android.com/develop/ui/compose/components/navigation-bar)、[自适应导航](https://developer.android.com/develop/adaptive-apps/guides/build-adaptive-navigation)和[窗口尺寸分级](https://developer.android.com/develop/adaptive-apps/guides/use-window-size-classes)。
 - 再次点按当前目的地回到顶部。切换一级页面后保留筛选与浏览位置，切换账号或角色时隔离数据。菜单和对话框优先处理系统返回，设置返回来源页，其他一级页面返回主页。参考 [Android 多返回栈](https://developer.android.com/guide/navigation/backstack/multi-back-stacks)。
 - 系统栏、刘海和输入法边距由 `MainActivity` 传给 WebView。主导航和常用操作提供至少 48 dp 高的触控区，深浅主题同步系统栏图标颜色。参考 [Android 全面屏布局](https://developer.android.com/develop/ui/views/layout/edge-to-edge)和[触控目标建议](https://developer.android.com/guide/topics/ui/accessibility/apps)。
-- 保留 `public/icons/nav` 中的 8 张原图。桌面「养成计划」仍为未开放的占位项。移动端一级导航只提供已经可用的页面。
+- 保留 `public/icons/nav` 中的 8 张原图。桌面「养成计划」可直接进入，手机在「角色」下切换「我的角色」与「养成计划」，保持底部五项导航。
 - 「设置 → 常规 → 减少动态效果」与系统偏好任一开启即生效。
 
 ### 更新组件源码时

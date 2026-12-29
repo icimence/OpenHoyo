@@ -88,8 +88,19 @@ pub enum ResponseFormat {
     Envelope,
     Json,
     Text,
+    Image,
 }
 
+pub const MAX_IMAGE_BYTES: usize = 15 * 1024 * 1024;
+
+/// 公开图片同样经过统一的超时、路径脱敏与请求追踪，二进制不经过 JSON 编解码。
+pub struct ImageBytes(pub Vec<u8>);
+
+impl<'de> serde::Deserialize<'de> for ImageBytes {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        <&[u8]>::deserialize(d).map(|bytes| Self(bytes.to_vec()))
+    }
+}
 impl RequestSpec {
     pub fn get(url: impl Into<String>, profile: Profile) -> Self {
         Self {
@@ -205,7 +216,7 @@ pub async fn request<T: DeserializeOwned>(
         }
     };
 
-    let resp = match req.send().await {
+    let mut resp = match req.send().await {
         Ok(r) => r,
         Err(e) => {
             let e = e.without_url();
@@ -219,6 +230,41 @@ pub async fn request<T: DeserializeOwned>(
         .and_then(|v| v.to_str().ok())
         .map(|s| s.to_string());
     let status = resp.status();
+    if matches!(response_format, ResponseFormat::Image) {
+        let content_type = resp
+            .headers()
+            .get(reqwest::header::CONTENT_TYPE)
+            .and_then(|v| v.to_str().ok())
+            .unwrap_or("");
+        if !status.is_success()
+            || !(content_type.starts_with("image/")
+                || content_type.starts_with("application/octet-stream"))
+            || resp
+                .content_length()
+                .is_some_and(|len| len > MAX_IMAGE_BYTES as u64)
+        {
+            log::warn!("[http] {method} {url_path} → 图片响应无效 HTTP {status}");
+            return Err(ApiError::transport(format!("图片响应无效 HTTP {status}")));
+        }
+        let mut body = Vec::new();
+        while let Some(chunk) = resp.chunk().await.map_err(|e| {
+            log::warn!("[http] {method} {url_path} → 图片读取失败");
+            ApiError::transport(e.without_url().to_string())
+        })? {
+            if body.len() + chunk.len() > MAX_IMAGE_BYTES {
+                log::warn!("[http] {method} {url_path} → 图片超过大小限制");
+                return Err(ApiError::transport("图片超过大小限制"));
+            }
+            body.extend_from_slice(&chunk);
+        }
+        let envelope =
+            decode_response(response_format, status, &body).map_err(ApiError::transport)?;
+        log::info!(
+            "[http] {method} {url_path} → OK（{}ms）",
+            started.elapsed().as_millis()
+        );
+        return Ok(HoyoResponse { envelope, aigis });
+    }
     let bytes = match resp.bytes().await {
         Ok(b) => b,
         Err(e) => {
@@ -282,7 +328,10 @@ pub(crate) fn build(
         .map(|v| serde_json::to_string(v).unwrap_or_default());
 
     let ds_value = spec.ds.as_ref().map(|ds_spec| match ds_spec {
-        DsSpec::Gen1 { salt, include_chars } => ds::ds_gen1(salt, *include_chars),
+        DsSpec::Gen1 {
+            salt,
+            include_chars,
+        } => ds::ds_gen1(salt, *include_chars),
         DsSpec::Gen2 {
             salt,
             include_chars,
@@ -312,19 +361,13 @@ pub(crate) fn build(
         headers.insert("x-rpc-device_id", header_value("x-rpc-device_id", id)?);
     }
     if let Some(cookie) = &spec.cookie {
-        headers.insert(
-            reqwest::header::COOKIE,
-            header_value("Cookie", cookie)?,
-        );
+        headers.insert(reqwest::header::COOKIE, header_value("Cookie", cookie)?);
     }
     if let Some(fp) = &spec.device_fp {
         headers.insert("x-rpc-device_fp", header_value("x-rpc-device_fp", fp)?);
     }
     if let Some(referer) = spec.referer {
-        headers.insert(
-            reqwest::header::REFERER,
-            header_value("Referer", referer)?,
-        );
+        headers.insert(reqwest::header::REFERER, header_value("Referer", referer)?);
     }
     if let Some(ds) = ds_value {
         headers.insert("DS", header_value("DS", &ds)?);
@@ -349,8 +392,7 @@ pub(crate) fn build(
 
 /// 请求头值非法时只报头名：值可能是 Cookie、凭证，不能进日志
 fn header_value(key: &str, value: &str) -> Result<reqwest::header::HeaderValue, String> {
-    reqwest::header::HeaderValue::from_str(value)
-        .map_err(|e| format!("请求头 {key} 的值无效: {e}"))
+    reqwest::header::HeaderValue::from_str(value).map_err(|e| format!("请求头 {key} 的值无效: {e}"))
 }
 
 fn decode_response<T: DeserializeOwned>(
@@ -360,6 +402,16 @@ fn decode_response<T: DeserializeOwned>(
 ) -> Result<Envelope<T>, String> {
     match format {
         ResponseFormat::Envelope => serde_json::from_slice(bytes).map_err(|e| e.to_string()),
+        ResponseFormat::Image => {
+            use serde::de::value::{BorrowedBytesDeserializer, Error};
+            let data = T::deserialize(BorrowedBytesDeserializer::<Error>::new(bytes))
+                .map_err(|e| e.to_string())?;
+            Ok(Envelope {
+                retcode: 0,
+                message: String::new(),
+                data: Some(data),
+            })
+        }
         ResponseFormat::Json | ResponseFormat::Text => {
             if !status.is_success() {
                 return Err(format!("公开资源 HTTP {status}"));
@@ -391,7 +443,10 @@ fn profile_headers(
     let mut headers = HeaderMap::new();
     macro_rules! set {
         ($key:expr, $value:expr) => {
-            headers.insert($key, HeaderValue::from_str($value).map_err(|e| e.to_string())?);
+            headers.insert(
+                $key,
+                HeaderValue::from_str($value).map_err(|e| e.to_string())?,
+            );
         };
     }
     set!(reqwest::header::ACCEPT, "application/json");
@@ -498,7 +553,14 @@ mod tests {
                 .collect::<Vec<String>>()
         };
         let url = "https://example.invalid/";
-        assert_eq!(aigis(RequestSpec::post(url, Profile::XRpc2, serde_json::json!({}))), [""]);
+        assert_eq!(
+            aigis(RequestSpec::post(
+                url,
+                Profile::XRpc2,
+                serde_json::json!({})
+            )),
+            [""]
+        );
         assert_eq!(
             aigis(
                 RequestSpec::post(url, Profile::XRpc2, serde_json::json!({}))
@@ -507,7 +569,12 @@ mod tests {
             ["session;base64"]
         );
         // 其它档位不带该头
-        assert!(aigis(RequestSpec::post(url, Profile::XRpc5, serde_json::json!({}))).is_empty());
+        assert!(aigis(RequestSpec::post(
+            url,
+            Profile::XRpc5,
+            serde_json::json!({})
+        ))
+        .is_empty());
     }
 
     /// 覆盖档位默认值时不能出现两个同名头：换票请求把 sdk_version 覆盖成 passport SDK 的值，
@@ -540,8 +607,15 @@ mod tests {
         assert_eq!(values(&request, "x-rpc-sdk_version"), ["2.44.0"]);
         assert_eq!(values(&request, "x-rpc-device_id"), ["other-device"]);
         assert_eq!(values(&request, "x-rpc-client_type"), ["2"]);
-        let request = assemble(RequestSpec::post(url, Profile::XRpc2, serde_json::json!({})));
-        assert_eq!(values(&request, "x-rpc-device_id"), std::slice::from_ref(&devices.id36));
+        let request = assemble(RequestSpec::post(
+            url,
+            Profile::XRpc2,
+            serde_json::json!({}),
+        ));
+        assert_eq!(
+            values(&request, "x-rpc-device_id"),
+            std::slice::from_ref(&devices.id36)
+        );
         assert_eq!(values(&request, "x-rpc-sdk_version"), ["2.16.0"]);
     }
 

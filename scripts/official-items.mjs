@@ -1,12 +1,12 @@
 // 游戏真实物品 ID 来自官方养成计算器。公告负责 UP 决策，目录只补齐身份与星级。
-const BASE = "https://api-takumi.mihoyo.com/event/e20200928calculate/v1/";
+export const CALCULATOR = "https://api-takumi.mihoyo.com/event/e20200928calculate/";
 const PAGE_SIZE = 200;
 
-async function fetchList(kind, request) {
+export async function fetchList(kind, request = fetch) {
   const items = [];
   let total;
   for (let page = 1; page <= 100; page++) {
-    const response = await request(`${BASE}${kind}/list`, {
+    const response = await request(`${CALCULATOR}v1/${kind}/list`, {
       method: "POST",
       headers: { "Content-Type": "application/json", Referer: "https://act.mihoyo.com/" },
       body: JSON.stringify({ element_attr_ids: [], weapon_cat_ids: [], page, size: PAGE_SIZE, is_all: true, lang: "zh-cn" }),
@@ -27,8 +27,12 @@ async function fetchList(kind, request) {
   throw new Error(`官方物品目录 ${kind} 超出分页上限`);
 }
 
+export async function fetchOfficialLists(request = fetch) {
+  return Promise.all([fetchList("avatar", request), fetchList("weapon", request)]);
+}
+
 export async function fetchOfficialItems(request = fetch) {
-  const [avatars, weapons] = await Promise.all([fetchList("avatar", request), fetchList("weapon", request)]);
+  const [avatars, weapons] = await fetchOfficialLists(request);
   const result = new Map();
   for (const [items, type, rankKey] of [[avatars, "角色", "avatar_level"], [weapons, "武器", "weapon_level"]]) {
     for (const item of items) {

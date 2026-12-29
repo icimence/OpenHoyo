@@ -5,9 +5,9 @@ import { onBackButtonPress } from "@tauri-apps/api/app";
 import { motion } from "motion/react";
 import { api, errText, GUIDE_COMPLETED, type StaticStatus, type GroupProgress } from "./api";
 import { Button, Busy, Checkbox, IconButton, Meter, Notice, Panel, SectionTitle, Switch } from "./components";
-import { DownloadRow } from "./bg-tasks";
+import { DownloadProgress, groupSize, SpaceEstimate, useImageEstimate } from "./image-download";
 import { isMobile, moveTaskToBack } from "./platform";
-import { downloadGroups, fmtBytes, migrateDataFolder, pickDataFolder } from "./static-res";
+import { downloadGroups, migrateDataFolder, pickDataFolder } from "./static-res";
 import { dialogOpen, toast } from "./ui";
 import { Landscape } from "./landscape";
 import "./guide.css";
@@ -42,8 +42,7 @@ function Setup({ status, onFinish }: { status: StaticStatus; onFinish: () => voi
   const [step, setStep] = useState(mobile || status.guide_step > 0 ? 1 : 0);
   const [consent, setConsent] = useState(status.guide_step > 0 ? status.enabled : true);
   const [selected, setSelected] = useState(() => {
-    const pending = status.groups.filter((g) => !g.fulfilled_at);
-    return (pending.length ? pending : status.groups).map((g) => g.key);
+    return status.preload?.length ? status.preload : status.groups.map(g => g.key);
   });
   const [pendingDir, setPendingDir] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -51,8 +50,8 @@ function Setup({ status, onFinish }: { status: StaticStatus; onFinish: () => voi
   const [error, setError] = useState("");
   const downloading = consent && selected.length > 0;
   const groups = status.groups.filter((g) => selected.includes(g.key));
-  const bytes = Object.values(progress).reduce((total, g) => total + g.bytes, 0);
-  const failed = Object.values(progress).reduce((total, g) => total + g.failed, 0);
+  const estimate = useImageEstimate(step === 1 && consent, status);
+  const unfinished = groups.some(g => progress[g.key]?.state !== "done");
 
   useEffect(() => {
     if (!mobile) return;
@@ -77,7 +76,7 @@ function Setup({ status, onFinish }: { status: StaticStatus; onFinish: () => voi
     if (next === GUIDE_COMPLETED) onFinish();
     else setStep(next);
   }
-  async function next() {
+  async function next(retry = false) {
     setError("");
     setBusy(true);
     try {
@@ -85,14 +84,15 @@ function Setup({ status, onFinish }: { status: StaticStatus; onFinish: () => voi
         await go(0);
         await migrateDataFolder(pendingDir);
       } else if (step === 0) await go(1);
-      else if (step === 1) {
-        await api.staticSetEnabled(consent);
+      else if (step === 1 || retry) {
+        await api.staticSetEnabled(downloading, selected);
         console.info("[guide] 已选择本地缓存", consent);
         if (!downloading) {
           await go(GUIDE_COMPLETED);
           return;
         }
         await go(2);
+        setProgress({});
         const result = await downloadGroups(selected, (p) => setProgress((prev) => ({ ...prev, [p.key]: p })));
         setProgress(Object.fromEntries(result.map((p) => [p.key, p])));
       } else await go(GUIDE_COMPLETED);
@@ -152,8 +152,8 @@ function Setup({ status, onFinish }: { status: StaticStatus; onFinish: () => voi
                 </SectionTitle>
                 <p>
                   {consent
-                    ? "选择要提前下载的官方图片，其他图片会在查看时自动保存。之后可在设置中调整或清理。"
-                    : "在线查看时从米哈游官方服务器加载图片，不保存到本地。"}
+                    ? "一次下载选中的官方图片。版本更新后只补新增或有变动的图片，之后可以在设置中管理。"
+                    : "养成材料图标已内置。其余图片在线查看，不另存到本地。"}
                 </p>
                 {consent &&
                   status.groups.map((g) => (
@@ -161,26 +161,22 @@ function Setup({ status, onFinish }: { status: StaticStatus; onFinish: () => voi
                       key={g.key}
                       checked={selected.includes(g.key)}
                       disabled={busy}
-                      label={g.name + (g.fulfilled_at ? " · 已下载" : "")}
-                      description={g.description}
+                      label={g.name}
+                      description={[groupSize(estimate.estimates, g.key), g.description].filter(Boolean).join(" · ")}
                       onCheckedChange={(v) =>
                         setSelected((prev) => (v ? [...prev, g.key] : prev.filter((key) => key !== g.key)))
                       }
                     />
                   ))}
+                {consent && <SpaceEstimate estimate={estimate} selected={selected} />}
+                {consent && !selected.length && <Notice>请选择要下载的图片，或关闭本地保存。</Notice>}
                 {consent && !mobile && <code>{status.data_dir}\static</code>}
               </>
             ) : (
               <>
                 <SectionTitle icon={Image} title="下载游戏图片" />
-                {groups.map((g) => (
-                  <DownloadRow key={g.key} name={g.name} progress={progress[g.key]} />
-                ))}
-                <p className="fd-caption">
-                  {busy
-                    ? "可以随时跳过，未下载的图片将在查看时加载。"
-                    : `已下载 ${fmtBytes(bytes)}。${failed ? failed + " 个文件下载失败。" : ""}未下载的图片将在查看时加载。`}
-                </p>
+                <DownloadProgress groups={groups} progress={progress} busy={busy} />
+                {busy && <p className="fd-caption">停止后可在设置中继续下载。</p>}
               </>
             )}
             {error && <Notice error>{error}</Notice>}
@@ -206,15 +202,18 @@ function Setup({ status, onFinish }: { status: StaticStatus; onFinish: () => voi
                 上一步
               </Button>
             )}
+            {step === 2 && !busy && unfinished && (
+              <Button variant="secondary" onClick={() => void next(true)}>继续下载</Button>
+            )}
             {step === 2 && busy ? (
               <Button
                 variant="secondary"
                 onClick={() => void api.staticCancel().catch((e) => toast(errText(e), "error"))}
               >
-                跳过下载
+                停止下载
               </Button>
             ) : (
-              <Button disabled={busy} onClick={() => void next()}>
+              <Button disabled={busy || (step === 1 && consent && (!selected.length || (!estimate.estimates.length && !estimate.error)))} onClick={() => void next()}>
                 {busy
                   ? "处理中…"
                   : step === 0

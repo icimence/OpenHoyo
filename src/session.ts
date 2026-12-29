@@ -9,6 +9,7 @@ export type Page =
   | "gachalog"
   | "dailynote"
   | "avatarproperty"
+  | "cultivation"
   | "spiralabyss"
   | "rolecombat"
   | "hardchallenge"
@@ -19,6 +20,7 @@ export interface Route {
   tab?: SettingTab;
   action?: "refresh" | "import";
   archiveUid?: string;
+  avatarId?: number;
 }
 export const route = store<Route>({ page: "announcement" });
 let settingsParent: Page = "announcement";
@@ -26,7 +28,7 @@ export function backDestination(): Page {
   return route.get().page === "setting" ? settingsParent : "announcement";
 }
 export function navigate(page: Page, options: Omit<Route, "page"> = {}) {
-  if (page === route.get().page && !options.action && !options.tab && !options.archiveUid) return;
+  if (page === route.get().page && !options.action && !options.tab && !options.archiveUid && !options.avatarId) return;
   abandonActiveGeetest();
   if (page === "setting" && route.get().page !== "setting") settingsParent = route.get().page;
   console.info(`[nav] 进入页面 ${page}`);

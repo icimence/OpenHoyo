@@ -361,3 +361,53 @@
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
+
+.hm-training {
+  gap: 12px;
+}
+.hm-training h2 small {
+  color: var(--primary);
+  background: var(--soft);
+  border-radius: 8px;
+  font-size: 12px;
+  padding: 2px 8px;
+}
+.hm-domain {
+  display: grid;
+  align-items: center;
+  grid-template-columns: minmax(145px, 22%) 1fr;
+  gap: 14px;
+}
+.hm-domain + .hm-domain {
+  border-top: 1px solid var(--border);
+  padding-top: 12px;
+}
+.hm-domain small {
+  display: block;
+  color: var(--muted-foreground);
+  font-size: 12px;
+}
+.hm-drop {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+}
+.hm-drop b {
+  color: var(--primary);
+  margin-right: 6px;
+}
+@media (max-width: 700px) {
+  .hm-domain {
+    grid-template-columns: 1fr;
+    gap: 8px;
+  }
+  .hm-domain > div:first-child {
+    display: flex;
+    gap: 10px;
+    align-items: baseline;
+  }
+  .hm-domain > div:first-child b {
+    flex: none;
+  }
+}

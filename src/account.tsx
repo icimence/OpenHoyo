@@ -331,7 +331,7 @@ function Accounts() {
     if (
       !(await confirmDialog(
         "移除账号",
-        `确定从本机移除「${u.nickname || u.mid}」吗？下次使用需要重新登录。`,
+        `确定从本机移除「${u.nickname || u.mid}」吗？该账号的养成计划与提醒也会移除，下次使用需要重新登录。`,
         "移除",
       ))
     )

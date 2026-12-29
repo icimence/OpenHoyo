@@ -39,7 +39,8 @@ import beuiLicense from "./beui/LICENSE?raw";
 import { confirmDialog, openDialog, toast } from "./ui";
 import { checkForUpdates } from "./updater";
 import { changeDataFolder, downloadGroups, fmtBytes } from "./static-res";
-import { DownloadRow } from "./bg-tasks";
+import { useImageActivity } from "./bg-tasks";
+import { DownloadProgress, groupSize, SpaceEstimate, useImageEstimate } from "./image-download";
 import { setReducedMotion, setTheme, useMotionPreference, useSystemReducedMotion, useTheme } from "./theme";
 import "./settings.css";
 
@@ -62,6 +63,9 @@ export default function SettingsPage({ initial }: { initial?: SettingTab }) {
     setVisited((prev) => new Set([...prev, id]));
     setTab(id);
   }
+  useEffect(() => {
+    if (initial) select(initial);
+  }, [initial]);
   useEffect(() => {
     localStorage.setItem(key, tab);
     console.info("[settings] 进入设置", tab);
@@ -178,7 +182,11 @@ function General() {
 
 function Storage() {
   const [data, setData] = useState<StaticStatus>();
+  const [selected, setSelected] = useState<string[]>();
   const [progress, setProgress] = useState<Record<string, GroupProgress>>({});
+  const [running, setRunning] = useState(false);
+  const live = useImageActivity();
+  const estimate = useImageEstimate(!!data, data);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const refresh = async () => {
@@ -212,17 +220,25 @@ function Storage() {
       setBusy(false);
     }
   }
-  async function download(group: string) {
-    const result = await downloadGroups([group], (p) => setProgress((v) => ({ ...v, [p.key]: p })));
-    for (const p of result) setProgress((v) => ({ ...v, [p.key]: p }));
-    if (result.every((p) => p.bytes === 0 && p.failed === 0 && p.state === "done"))
-      toast("图像资源已是最新", "success");
+  async function download(keys: string[]) {
+    setRunning(true);
+    setProgress({});
+    try {
+      await api.staticSetEnabled(true, keys);
+      setData(old => old && { ...old, enabled: true, preload: keys });
+      const result = await downloadGroups(keys, (p) => setProgress((v) => ({ ...v, [p.key]: p })));
+      setProgress(Object.fromEntries(result.map(p => [p.key, p])));
+      if (result.every(p => p.bytes === 0 && p.failed === 0 && p.state === "done"))
+        toast("图像资源已是最新", "success");
+    } finally {
+      setRunning(false);
+    }
   }
   async function clear() {
     if (
       !(await confirmDialog(
         "清空本地图片",
-        "所有图片将在下次浏览时从官方服务器重新加载。账号与记录将保留。",
+        "将清空已下载的图片并关闭本地保存。内置图标、账号、养成计划和游戏记录会保留。",
         "清空",
       ))
     )
@@ -230,12 +246,19 @@ function Storage() {
     await act("清空缓存", async () => {
       await api.staticClear();
       setProgress({});
+      setSelected(undefined);
       toast("已清空本地图片", "success");
     });
   }
   if (!isTauri()) return <Notice>请在应用内管理本机数据。</Notice>;
   if (!data && !error) return <Busy />;
-  const locked = busy || data?.downloading;
+  const downloading = running || live.length > 0 || !!data?.downloading;
+  const locked = busy || downloading;
+  const keys = selected ?? (data?.preload.length ? data.preload : data?.groups.map(g => g.key) ?? []);
+  const current = live.length ? Object.fromEntries(live.map(it => [it.progress.key, it.progress])) : progress;
+  const last = data?.groups.filter(g => current[g.key] || (running && keys.includes(g.key))) ?? [];
+  const retry = !!data?.paused || Object.values(current).some(p => p.state === "failed" || p.state === "cancelled");
+  const canStart = keys.length > 0 && (!!estimate.estimates.length || !!estimate.error);
   return (
     <div className="fd-stack">
       {error && (
@@ -247,8 +270,8 @@ function Storage() {
         </Notice>
       )}
       {data && (
-        <>
-          <Panel>
+        <div className="dl-layout">
+          <Panel className="dl-folder">
             <SectionTitle icon={FolderOpen} title="数据文件夹" />
             <Row label={data.is_default_dir ? "默认位置" : "自定义位置"} hint={<code>{data.data_dir}</code>}>
               {!isMobile() && (
@@ -275,15 +298,15 @@ function Storage() {
                 : "更改位置会复制账号、记录和本地图片，完成后重启应用。"}
             </small>
           </Panel>
-          <Panel>
+          <Panel className="dl-storage">
             <SectionTitle icon={Image} title="图像资源" />
-            <Row label="保存到本地" hint="开启后按需保存图片，启动时自动检查缺失资源。">
+            <Row label="保存到本地" hint="开启后立即下载勾选的图片，今后自动补齐版本更新。关闭后保留已下载的图片。">
               <Switch
                 ariaLabel="保存到本地"
                 checked={data.enabled}
-                disabled={locked}
+                disabled={locked || (!data.enabled && !canStart)}
                 onCheckedChange={(v) =>
-                  void act(v ? "启用图像缓存" : "停用图像缓存", () => api.staticSetEnabled(v))
+                  void act(v ? "启用图像缓存" : "停用图像缓存", () => v ? download(keys) : api.staticSetEnabled(false, keys))
                 }
               />
             </Row>
@@ -292,33 +315,44 @@ function Storage() {
                 清空本地图片
               </Button>
             </Row>
-            {data.groups.map((g) => (
-              <Row
-                key={g.key}
-                label={g.name}
-                hint={
-                  <>
-                    {g.description} ·{" "}
-                    {g.fulfilled_at
-                      ? "上次下载 " + new Date(g.fulfilled_at).toLocaleString("zh-CN", { hour12: false })
-                      : "尚未下载"}
-                    {progress[g.key] && <DownloadRow name="" progress={progress[g.key]} />}
-                  </>
-                }
-              >
-                <Button
-                  size="sm"
-                  variant="secondary"
-                  disabled={locked || !data.enabled}
-                  onClick={() => void act("下载资源组", () => download(g.key))}
-                >
-                  <Download size={14} />
-                  {progress[g.key]?.state === "running" ? "下载中" : g.fulfilled_at ? "检查更新" : "下载"}
-                </Button>
-              </Row>
-            ))}
           </Panel>
-        </>
+          <Panel className="dl-control" aria-label="图片下载管理">
+            <SectionTitle icon={Download} title={downloading ? "下载进度" : "图片下载管理"} />
+            {last.length > 0 && (
+              <DownloadProgress groups={last} progress={current} busy={downloading} />
+            )}
+            {!downloading && <div className="fd-stack">
+              {data.groups.map(g => (
+                <Checkbox key={g.key} label={g.name} disabled={locked} checked={keys.includes(g.key)}
+                  description={[groupSize(estimate.estimates, g.key), g.description].filter(Boolean).join(" · ")}
+                  onCheckedChange={v => {
+                    const next = v ? [...keys, g.key] : keys.filter(k => k !== g.key);
+                    setSelected(next);
+                    setProgress({});
+                  }} />
+              ))}
+              <SpaceEstimate estimate={estimate} selected={keys} />
+            </div>}
+            <div className="dl-footer">
+              {downloading ? (
+                <Button variant="secondary" onClick={() => void api.staticCancel().catch(e => toast(errText(e), "error"))}>
+                  停止下载
+                </Button>
+              ) : (
+                <>
+                  <Button variant="secondary" disabled={locked} onClick={() => {
+                    setSelected(data.groups.map(g => g.key));
+                    setProgress({});
+                  }}>全选</Button>
+                  <Button disabled={locked || !canStart} onClick={() => void act("下载图片", () => download(keys))}>
+                    <Download size={15} />
+                    {retry ? "继续下载" : !data.enabled ? "保存并下载" : keys.length > 1 ? "下载所选图片" : "下载"}
+                  </Button>
+                </>
+              )}
+            </div>
+          </Panel>
+        </div>
       )}
     </div>
   );

@@ -8,7 +8,7 @@ use crate::service::{self, UserDto};
 use crate::state::{salts, AppState};
 use crate::store::{self, UserRecord};
 use serde::{Deserialize, Serialize};
-use tauri::{AppHandle, Emitter, State};
+use tauri::{AppHandle, State};
 
 #[tauri::command]
 pub async fn list_users(state: State<'_, AppState>) -> ApiResult<Vec<UserDto>> {
@@ -225,20 +225,23 @@ pub async fn remove_user(state: State<'_, AppState>, handle: AppHandle, id: i64)
     log::info!("[user] 移除账号 id={id}");
     crate::reminders::remove_user(&handle, id).await?;
     {
-        let db = state.db.lock().unwrap();
-        store::delete(&db, id).map_err(|e| ApiError::retcode(-4, format!("数据库错误: {e}")))?;
+        let mut db = state.db.lock().unwrap();
+        let tx = db.transaction().map_err(crate::game_record::db_err)?;
+        tx.execute(
+            "DELETE FROM game_records_scoped WHERE user_id=?1 AND kind='cultivation'",
+            [id],
+        )
+        .map_err(crate::game_record::db_err)?;
+        store::delete(&tx, id).map_err(crate::game_record::db_err)?;
+        tx.commit().map_err(crate::game_record::db_err)?;
     }
-    let _ = handle.emit("users://changed", ());
+    log::info!("[user] 已移除账号及其养成计划 id={id}");
     Ok(())
 }
 
 /// 手动续期会话凭证（LToken + CookieToken 成对重换，对应原版 RefreshCookieTokenCommand）
 #[tauri::command]
-pub async fn refresh_cookie_token(
-    state: State<'_, AppState>,
-    handle: AppHandle,
-    id: i64,
-) -> ApiResult<UserDto> {
+pub async fn refresh_cookie_token(state: State<'_, AppState>, id: i64) -> ApiResult<UserDto> {
     log::info!("[user] 手动续期会话凭证 id={id}");
     let mut rec = {
         let db = state.db.lock().unwrap();
@@ -253,7 +256,6 @@ pub async fn refresh_cookie_token(
     service::refresh_session_tokens(&state, &mut rec, true).await?;
     service::save(&state, &mut rec)?;
     log::info!("[user] 会话凭证续期成功 id={id}");
-    let _ = handle.emit("users://changed", ());
     Ok(UserDto::from(&rec))
 }
 
@@ -277,7 +279,11 @@ pub async fn refresh_role_avatar(
             Ok(UserDto::from(&*rec))
         }
         Err(e) => {
-            log::warn!("[user] 游戏内头像刷新失败: retcode={} {}", e.code, e.message);
+            log::warn!(
+                "[user] 游戏内头像刷新失败: retcode={} {}",
+                e.code,
+                e.message
+            );
             Err(e)
         }
     }
@@ -423,8 +429,7 @@ fn find_user(state: &AppState, user_id: i64) -> ApiResult<UserRecord> {
 }
 
 fn find_user_in_db(db: &rusqlite::Connection, user_id: i64) -> ApiResult<UserRecord> {
-    let records =
-        store::list(db).map_err(|e| ApiError::retcode(-4, format!("数据库错误: {e}")))?;
+    let records = store::list(db).map_err(|e| ApiError::retcode(-4, format!("数据库错误: {e}")))?;
     records
         .into_iter()
         .find(|r| r.id == user_id)
@@ -493,12 +498,8 @@ pub async fn daily_note(
     let credentials_ok = refresh_credentials(&state, &mut rec, "dailynote").await;
 
     let salts = salts(&state).await;
-    let result = service::request_with_renew(
-        &state,
-        &mut rec,
-        credentials_ok,
-        "[dailynote]",
-        |rec| {
+    let result =
+        service::request_with_renew(&state, &mut rec, credentials_ok, "[dailynote]", |rec| {
             fetch_daily_note(
                 rec,
                 &state.http,
@@ -508,9 +509,8 @@ pub async fn daily_note(
                 &role.region,
                 challenge.as_deref(),
             )
-        },
-    )
-    .await;
+        })
+        .await;
     match &result {
         Ok(note) => {
             log::info!("[dailynote] 拉取成功（uid={game_uid}）");
@@ -597,7 +597,11 @@ async fn prepare_record_user(
     })
 }
 
-fn record_owner(db: &rusqlite::Connection, user_id: i64, game_uid: &str) -> ApiResult<UserRecord> {
+pub(crate) fn record_owner(
+    db: &rusqlite::Connection,
+    user_id: i64,
+    game_uid: &str,
+) -> ApiResult<UserRecord> {
     let rec = find_user_in_db(db, user_id)?;
     if rec.game_roles.iter().any(|role| role.game_uid == game_uid) {
         Ok(rec)
@@ -714,7 +718,15 @@ pub async fn chronicle_refresh(
         user.credentials_ok,
         "[chronicle]",
         |rec| {
-            fetch_periods(rec, &state, &salts, &uid, &region, &kind, challenge.as_deref())
+            fetch_periods(
+                rec,
+                &state,
+                &salts,
+                &uid,
+                &region,
+                &kind,
+                challenge.as_deref(),
+            )
         },
     )
     .await?;
@@ -769,6 +781,9 @@ pub struct AvatarPropertyDto {
     pub list: serde_json::Value,
     /// character/detail：角色详情数组（属性/技能/命座/圣遗物）
     pub detail: serde_json::Value,
+    /// 米游社计算器的基础天赋和突破阶数。老缓存和未能补充的数据仍可使用战绩。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cultivation: Option<Vec<crate::cultivation::Growth>>,
 }
 
 /// 一次拉齐我的角色数据：index + list + detail 三接口。
@@ -783,10 +798,9 @@ async fn fetch_avatar_property(
     challenge: Option<&str>,
 ) -> ApiResult<AvatarPropertyDto> {
     let rec = &rec;
-    let index = crate::game_record::fetch_player_info(
-        http, salts, devices, rec, uid, region, challenge,
-    )
-    .await?;
+    let index =
+        crate::game_record::fetch_player_info(http, salts, devices, rec, uid, region, challenge)
+            .await?;
     let list =
         crate::game_record::fetch_character_list(http, salts, devices, rec, uid, region, challenge)
             .await?;
@@ -797,7 +811,10 @@ async fn fetch_avatar_property(
         .and_then(|v| v.as_array())
         .map(|arr| {
             arr.iter()
-                .filter_map(|c| c.get("id").and_then(|v| v.as_i64()))
+                .filter_map(|c| {
+                    let id = c.get("id")?;
+                    id.as_i64().or_else(|| id.as_str()?.parse().ok())
+                })
                 .collect()
         })
         .unwrap_or_default();
@@ -809,6 +826,7 @@ async fn fetch_avatar_property(
         index,
         list,
         detail,
+        cultivation: None,
     })
 }
 
@@ -820,6 +838,7 @@ pub async fn avatar_property_refresh(
     user_id: i64,
     game_uid: String,
     challenge: Option<String>,
+    cultivation: Option<bool>,
 ) -> ApiResult<AvatarPropertyDto> {
     let revision = {
         let db = state.db.lock().unwrap();
@@ -831,7 +850,7 @@ pub async fn avatar_property_refresh(
     let region = user.role.region.clone();
     log::info!("[avatar_property] 刷新我的角色（uid={uid}）");
 
-    let dto = service::request_with_renew(
+    let mut dto = service::request_with_renew(
         &state,
         &mut user.rec,
         user.credentials_ok,
@@ -849,6 +868,19 @@ pub async fn avatar_property_refresh(
         },
     )
     .await?;
+    if cultivation == Some(true) && !user.rec.is_oversea {
+        match crate::cultivation::growth(&state, &salts, &user.rec, &user.role).await {
+            Ok(rows) => {
+                log::info!("[cultivation] 已补充 {} 条角色突破与天赋记录", rows.len());
+                dto.cultivation = Some(rows);
+            }
+            Err(e) => log::warn!(
+                "[cultivation] 补充养成数据失败，使用角色战绩 retcode={} message={}",
+                e.code,
+                e.message
+            ),
+        }
+    }
     let AvatarPropertyDto {
         ref index,
         ref list,
@@ -867,13 +899,21 @@ pub async fn avatar_property_refresh(
         let mut owner = record_owner(&db, user_id, &uid)?;
         if let Ok(value) = serde_json::to_value(&dto) {
             match crate::game_record::save_period(
-                &db, user_id, &uid, "avatar_property", 0, &value, revision,
+                &db,
+                user_id,
+                &uid,
+                "avatar_property",
+                0,
+                &value,
+                revision,
             ) {
                 Ok(true) => {
                     // 仅使用最新账号记录更新头像，较早返回的数据不覆盖较新的头像。
                     if let Some(head) = crate::game_record::head_icon_of(index) {
-                        if let Some(role) =
-                            owner.game_roles.iter_mut().find(|role| role.game_uid == uid)
+                        if let Some(role) = owner
+                            .game_roles
+                            .iter_mut()
+                            .find(|role| role.game_uid == uid)
                         {
                             if role.avatar != head {
                                 role.avatar = head.to_string();

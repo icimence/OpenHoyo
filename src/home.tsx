@@ -6,6 +6,8 @@ import { Bell, CalendarDays, ChevronRight, MessageSquare, RefreshCw } from "luci
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/motion/tabs";
 import { api, errText, type HomeFeed, type WishSummary } from "./api";
 import { challenges, useHomeData } from "./home-data";
+import { DAYS, gameDay, todayDrops } from "./cultivation-model";
+import { MaterialIcon } from "./material-icon";
 import { pityValue, remaining } from "./home-model";
 import { DailyBoard, clock, Refreshable, transformerText } from "./daily-note-view";
 import {
@@ -92,6 +94,7 @@ export function Home() {
           </>
         )}
       </header>
+      {role && <CultivationToday data={data} now={now} />}
       <div className={role ? "hm-primary" : "hm-guest"}>
         {role && (
           <Panel className="hm-note">
@@ -170,6 +173,46 @@ export function Home() {
       </div>
       {role && <Shortcuts data={data} />}
     </Refreshable>
+  );
+}
+
+function CultivationToday({ data, now }: { data: Data; now: number }) {
+  const { db, rows, error, updated } = data.cultivation;
+  const [expanded, setExpanded] = useState(false);
+  const day = gameDay(now, data.role?.region);
+  const drops = db ? todayDrops(db, rows, day) : [];
+  if (!drops.length && !error) return null;
+  return (
+    <Panel className="hm-training">
+      <SectionTitle icon="cultivation" title={<>今日可刷 <small>周{DAYS[day]}</small></>}>
+        <LinkButton onClick={() => navigate("cultivation")}>养成计划</LinkButton>
+      </SectionTitle>
+      {error && <Notice error>养成同步失败{updated ? "，显示上次进度" : ""} · {error}</Notice>}
+      {db && (expanded ? drops : drops.slice(0, 2)).map(({ domain, materials, avatars }) => (
+        <div key={domain.name} className="hm-domain">
+          <div>
+            <b>{domain.name}</b>
+            <small>{[...avatars].join("、")}</small>
+          </div>
+          <div className="fd-actions">
+            {Object.entries(materials).map(([key, n]) => {
+              const m = db.materials[Number(key)];
+              return (
+                <span key={key} className="hm-drop">
+                  <MaterialIcon item={m} size={30} />
+                  {m.name} <b>×{n}</b>
+                </span>
+              );
+            })}
+          </div>
+        </div>
+      ))}
+      {drops.length > 2 && (
+        <Button variant="ghost" size="sm" onClick={() => setExpanded(!expanded)}>
+          {expanded ? "收起" : `查看其余 ${drops.length - 2} 个秘境`}
+        </Button>
+      )}
+    </Panel>
   );
 }
 

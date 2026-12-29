@@ -1,0 +1,316 @@
+.cu-split {
+  display: grid;
+  grid-template-columns: minmax(370px, 0.85fr) minmax(0, 1.4fr);
+  gap: var(--gap);
+  align-items: start;
+}
+.cu-completed > .fd-stack {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(365px, 100%), 1fr));
+  align-items: start;
+}
+.cu-nav [role="tab"] {
+  padding-inline: 15px;
+}
+.cu-form,
+.cu-plan {
+  gap: 13px;
+}
+.cu-form small,
+.cu-options small,
+.cu-materials small,
+.cu-plan-talents small {
+  display: block;
+  color: var(--muted-foreground);
+  font-size: 12px;
+  line-height: 1.55;
+  font-weight: 400;
+}
+.cu-choose {
+  height: auto;
+  text-align: left;
+  padding: 12px;
+  gap: 12px;
+  border-radius: 14px;
+  background: linear-gradient(105deg, var(--soft), var(--muted));
+  color: var(--foreground);
+  white-space: normal;
+}
+.cu-choose > span:nth-child(2),
+.cu-title {
+  flex: 1;
+  min-width: 0;
+}
+.cu-choose b {
+  font-size: 17px;
+}
+.cu-options {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(174px, 100%), 1fr));
+  gap: 6px;
+}
+.cu-options button {
+  justify-content: flex-start;
+  text-align: left;
+  height: auto;
+  border-radius: 12px;
+  padding: 8px;
+  color: var(--foreground);
+  white-space: normal;
+}
+.cu-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 46px 14px 116px;
+  align-items: center;
+  gap: 9px;
+}
+.cu-row b,
+.cu-presets b,
+.cu-weapon-toggle b,
+.cu-material b {
+  font-size: 13px;
+  font-weight: 600;
+}
+.cu-row small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cu-current,
+.cu-labels {
+  color: var(--muted-foreground);
+  text-align: center;
+}
+.cu-labels {
+  font-size: 12px;
+  margin-top: 3px;
+  margin-bottom: -6px;
+}
+.cu-labels > :first-child {
+  text-align: left;
+}
+.cu-row > svg {
+  color: var(--muted-foreground);
+}
+.cu-stepper,
+.cu-number {
+  display: flex;
+  align-items: center;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--canvas);
+  min-height: 38px;
+}
+.cu-form input {
+  text-align: center;
+  color: var(--foreground);
+  font-weight: 600;
+  min-width: 0;
+  width: 100%;
+  appearance: textfield;
+  border-radius: 6px;
+  height: 34px;
+}
+.cu-form input::-webkit-inner-spin-button,
+.cu-form input::-webkit-outer-spin-button {
+  appearance: none;
+}
+.cu-stepper button {
+  color: var(--primary);
+  flex: none;
+}
+.cu-break:not(:empty) {
+  display: flex;
+  justify-content: flex-end;
+  gap: 12px;
+  margin-top: 8px;
+  flex-wrap: wrap;
+}
+.cu-break label span {
+  font-size: 12px;
+}
+.cu-presets,
+.cu-weapon-toggle {
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+}
+.cu-presets .fd-actions {
+  gap: 2px;
+}
+.cu-presets button {
+  padding: 0 9px;
+  color: var(--primary);
+}
+.cu-materials {
+  gap: 15px;
+}
+.cu-materials .cu-today {
+  font-weight: 600;
+  color: var(--primary);
+}
+.cu-today[aria-pressed="true"] {
+  background: var(--soft);
+}
+.cu-common {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  background: var(--muted);
+  padding: 12px;
+  border-radius: 13px;
+  gap: 10px 20px;
+}
+.cu-common > div,
+.cu-material,
+.cu-plan-weapon,
+.cu-plan-talents b {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+.cu-common > div {
+  flex: 1 0 auto;
+}
+.cu-common strong {
+  font-size: 16px;
+}
+.cu-common .fd-portrait {
+  background: transparent;
+}
+.cu-group h3 {
+  color: var(--muted-foreground);
+  font-size: 12px;
+  margin-bottom: 7px;
+}
+.cu-items {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(228px, 100%), 1fr));
+  gap: 8px 20px;
+}
+.cu-material {
+  min-width: 0;
+  padding-block: 2px;
+  font-variant-numeric: tabular-nums;
+}
+.cu-material > div {
+  flex: 1;
+  overflow-wrap: anywhere;
+}
+.cu-material .fd-portrait,
+.cu-plan-weapon .fd-portrait {
+  border-radius: 10px;
+}
+.cu-material em {
+  display: block;
+  color: var(--success);
+  font-weight: 600;
+  font-style: normal;
+  font-size: 11px;
+}
+.cu-material small span,
+.cu-material em {
+  white-space: nowrap;
+}
+.cu-material strong {
+  font-size: 14px;
+  text-align: right;
+}
+.cu-plan .fd-row {
+  gap: 9px;
+}
+.cu-plan h2 {
+  font-size: 16px;
+  margin-bottom: 2px;
+}
+.cu-plan-talents {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  padding: 10px;
+  border-radius: 12px;
+  background: var(--muted);
+  text-align: center;
+}
+.cu-plan-talents b {
+  justify-content: center;
+  gap: 4px;
+}
+.cu-plan-weapon {
+  font-size: 13px;
+}
+.cu-plan-weapon b {
+  margin-left: auto;
+}
+.cu-plan-weapon svg,
+.cu-plan-talents svg {
+  color: var(--success);
+}
+@media (max-width: 1010px) {
+  .cu-split {
+    grid-template-columns: 1fr;
+  }
+}
+.mob-shell .cu-stepper,
+.mob-shell .cu-number,
+.mob-shell .cu-form input {
+  min-height: 46px;
+  font-size: 16px;
+}
+.mob-shell .cu-stepper button {
+  min-height: 44px;
+  width: 38px;
+}
+.mob-shell .cu-row {
+  grid-template-columns: minmax(0, 1fr) 46px 14px 120px;
+}
+.mob-shell .cu-plan button,
+.mob-shell .cu-form > button {
+  min-height: 48px;
+  min-width: 44px;
+}
+@media (max-width: 500px) {
+  .cu-nav [role="tab"] {
+    padding-inline: 9px;
+  }
+  .cu-nav svg,
+  .cu-row > svg {
+    display: none;
+  }
+  .cu-labels span:nth-child(3) {
+    display: none;
+  }
+  .mob-shell .cu-row {
+    grid-template-columns: minmax(0, 1fr) 46px 120px;
+    gap: 7px;
+  }
+  .cu-common {
+    gap: 10px;
+  }
+  .cu-common > div {
+    gap: 6px;
+  }
+  .cu-common strong {
+    font-size: 14px;
+  }
+  .cu-presets .fd-actions {
+    flex-wrap: nowrap;
+  }
+  .cu-presets button {
+    padding-inline: 6px;
+  }
+  .cu-form,
+  .cu-materials {
+    padding-inline: 14px;
+  }
+  .cu-materials .fd-tabs [role="tab"] {
+    padding-inline: 11px;
+  }
+  .cu-materials .cu-today {
+    padding-inline: 6px;
+  }
+  .cu-materials .fd-section-title {
+    gap: 4px;
+  }
+  .cu-options {
+    grid-template-columns: 1fr;
+  }
+}

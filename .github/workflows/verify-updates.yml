@@ -40,6 +40,8 @@ jobs:
       - run: npm ci
       - name: Verify release notes and existing frontend regressions
         run: node --experimental-strip-types --test scripts/official-gacha.test.mjs scripts/release-notes.test.mjs scripts/validate-gacha-icons.test.mjs src/html.test.mjs src/gacha-combined.test.mjs src/home-pools.test.mjs src/log.test.mjs
+      - name: Verify cultivation materials and bundled icons
+        run: node --experimental-strip-types --test scripts/official-cultivation.test.mjs src/cultivation-model.test.mjs
       - name: Verify distribution without publishing
         run: python -m unittest discover -s scripts -p test_publish_update.py
       - name: Verify Tauri signature and tamper checks

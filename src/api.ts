@@ -1,4 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
+import type { Change, Plan, Target } from "./cultivation-model";
 
 // 与 src-tauri/src/commands.rs 中的 DTO 一一对应
 export interface GameRoleDto {
@@ -56,6 +57,13 @@ export type CaptchaLoginDto =
 /** 我的角色：index + list + detail 三段原始数据（前端组装视图） */
 export interface AvatarPropertyDto {
   index: PlayerIndexData;
+  cultivation?: {
+    id: number;
+    element_attr_id: number;
+    level_current: number;
+    promote_level: number;
+    skill_list: { group_id: number; level_current: number }[];
+  }[];
   list: { list: CharacterListItem[] };
   detail: {
     list: DetailedCharacter[];
@@ -98,6 +106,7 @@ export interface CharacterListItem {
   element: string;
   fetter: number;
   level: number;
+  promote_level?: number;
   rarity: number;
   actived_constellation_num: number;
   weapon_type?: string;
@@ -206,11 +215,17 @@ export const api = {
   cookieLogin: (raw: string, isOversea: boolean) =>
     invoke<UserDto>("cookie_login", { raw, isOversea }),
 
-  avatarPropertyRefresh: (userId: number, gameUid: string, challenge?: string) =>
-    invoke<AvatarPropertyDto>("avatar_property_refresh", { userId, gameUid, challenge: challenge ?? null }),
+  avatarPropertyRefresh: (userId: number, gameUid: string, challenge?: string, cultivation = false) =>
+    invoke<AvatarPropertyDto>("avatar_property_refresh", { userId, gameUid, challenge: challenge ?? null, cultivation }),
 
   avatarPropertyCache: (userId: number, gameUid: string) =>
     invoke<{ data: AvatarPropertyDto; updated_at: number } | null>("avatar_property_cache", { userId, gameUid }),
+
+  cultivationList: (userId: number, gameUid: string) =>
+    invoke<Plan[]>("cultivation_list", { userId, gameUid }),
+
+  cultivationChange: (userId: number, gameUid: string, action: Change, target: Target, expected: number) =>
+    invoke<Plan[]>("cultivation_change", { userId, gameUid, action, target, expected }),
 
   removeUser: (id: number) => invoke<void>("remove_user", { id }),
 
@@ -288,12 +303,14 @@ export const api = {
   // ---- 图像资源 / 数据文件夹 / 首次启动引导 ----
 
   staticStatus: () => invoke<StaticStatus>("static_res_status"),
+  staticEstimate: () => invoke<ImageEstimate[]>("static_res_estimate"),
 
   /** 后台下载任务快照（标题栏「后台任务」） */
   staticActivity: () =>
     invoke<{ downloading: boolean; items: (GroupProgress & { name: string })[] }>("static_res_activity"),
 
-  staticSetEnabled: (enabled: boolean) => invoke<void>("static_res_set_enabled", { enabled }),
+  staticSetEnabled: (enabled: boolean, groups?: string[]) =>
+    invoke<void>("static_res_set_enabled", { enabled, groups: groups ?? null }),
 
   /** 下载资源组，进度经 static://progress 事件推送 */
   staticDownload: (groups: string[]) => invoke<GroupProgress[]>("static_res_download", { groups }),
@@ -319,12 +336,22 @@ export interface StaticGroupStatus {
   fulfilled_at: number;
 }
 
+export interface ImageEstimate {
+  key: string;
+  total: number;
+  cached: number;
+  total_bytes: number;
+  remaining_bytes: number;
+}
+
 export interface StaticStatus {
   data_dir: string;
   default_dir: string;
   is_default_dir: boolean;
   /** 用户是否同意把官方图片缓存到本地 */
   enabled: boolean;
+  preload: string[];
+  paused: boolean;
   /** 首次启动引导进度（4 = 已完成） */
   guide_step: number;
   cache_files: number;

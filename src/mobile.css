@@ -121,6 +121,9 @@
   font-size: 13px;
   min-height: 48px;
 }
+.mob-characters [role="tab"] {
+  flex: 1;
+}
 .mob-shell .set-tabs > div:first-child [role="tab"] {
   padding-inline: 8px;
   font-size: 13px;

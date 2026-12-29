@@ -62,13 +62,18 @@ jobs:
       - name: Sync real item IDs from official calculator
         run: node scripts/sync-item-catalog.mjs
 
+      - name: Sync and verify cultivation costs and domain schedules
+        run: node scripts/sync-cultivation.mjs
+
       - name: Generate gacha events (时间=算术, UP=官方公告)
         env:
           GACHA_FROM: ${{ needs.check.outputs.gacha_from }}
         run: node scripts/gen-gacha-events.mjs
 
       - name: Sync icons
-        run: node scripts/fetch-wiki-icons.mjs
+        run: |
+          node scripts/sync-static-images.mjs
+          node scripts/fetch-wiki-icons.mjs
 
       - name: Validate
         run: |
@@ -91,7 +96,7 @@ jobs:
             --game-version "$GAME_VERSION" --phase "$GAME_PHASE" --record
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add CHANGELOG.md src-tauri/src/data/gacha_events.json src-tauri/src/data/item_names.json src-tauri/src/data/item_meta.json public/gacha-icons
+          git add CHANGELOG.md src-tauri/src/data/gacha_events.json src-tauri/src/data/item_names.json src-tauri/src/data/item_meta.json src-tauri/src/data/cultivation.json src-tauri/src/data/static_images.json public/cultivation.webp public/gacha-icons
           git diff --cached --quiet && echo "数据无变化" && exit 0
           git commit -m "chore(data): gacha events + icons for ${{ needs.check.outputs.game_version }}"
           git push
