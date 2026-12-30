@@ -254,16 +254,14 @@ function Tile({
   rank,
   name = "",
   badge,
-  dim,
 }: {
   url?: string;
   rank: number;
   name?: string;
   badge?: string;
-  dim?: boolean;
 }) {
   return (
-    <div title={name} className={dim ? "ch-tile opacity-55" : "ch-tile"}>
+    <div title={name} className="ch-tile">
       <Portrait name={name} url={url} rank={rank} size={45} />
       {badge && <small>{badge}</small>}
     </div>
@@ -474,7 +472,6 @@ function Hard({ data, mode }: { data: HcScheduleData; mode: "single" | "mp" }) {
                 url={a.image}
                 rank={a.rarity}
                 name={a.name}
-                dim={!a.is_plus}
                 badge={a.is_plus ? "✦" : undefined}
               />
             ))}

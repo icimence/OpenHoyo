@@ -197,11 +197,35 @@ interface ChoiceProps<T extends string> {
   disabled?: boolean;
 }
 
-export function Picker<T extends string>({ label, value, onChange, items, className, disabled }: ChoiceProps<T>) {
+export function Picker<T extends string>({
+  label,
+  value,
+  onChange,
+  items,
+  className,
+  disabled,
+  closeOnPageScroll,
+}: ChoiceProps<T> & { closeOnPageScroll?: boolean }) {
   const selected = items.find((i) => i.value === value);
+  const root = useRef<HTMLDivElement>(null);
+  const [open, setOpen] = useState(false);
+  useEffect(() => {
+    if (!closeOnPageScroll || !open) return;
+    // 下拉列表挂在 body，只监听页面滚动，避免在列表内滚动时收起。
+    const page = root.current?.closest(".fd-scroll");
+    const close = () => setOpen(false);
+    page?.addEventListener("scroll", close);
+    return () => page?.removeEventListener("scroll", close);
+  }, [closeOnPageScroll, open]);
   return (
-    <div className={cn("fd-picker", className)}>
-      <Select value={value} onValueChange={(v) => onChange(v as T)} disabled={disabled || !items.length}>
+    <div ref={root} className={cn("fd-picker", className)}>
+      <Select
+        value={value}
+        onValueChange={(v) => onChange(v as T)}
+        disabled={disabled || !items.length}
+        open={closeOnPageScroll ? open : undefined}
+        onOpenChange={closeOnPageScroll ? setOpen : undefined}
+      >
         <SelectTrigger className="fd-picker-btn">
           <span className="sr-only">{label}</span>
           {selected?.leading}

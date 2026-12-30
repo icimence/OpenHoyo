@@ -459,7 +459,14 @@ fn collect_strings(v: &serde_json::Value, out: &mut HashSet<String>) {
             }
         }
         serde_json::Value::Array(a) => a.iter().for_each(|x| collect_strings(x, out)),
-        serde_json::Value::Object(o) => o.values().for_each(|x| collect_strings(x, out)),
+        serde_json::Value::Object(o) => {
+            for (key, value) in o {
+                // 应用不展示角色档案附带的世界探索与供奉配图，部分地址会返回 404。
+                if key != "world_explorations" {
+                    collect_strings(value, out);
+                }
+            }
+        }
         _ => {}
     }
 }

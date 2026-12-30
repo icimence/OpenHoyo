@@ -8,6 +8,7 @@ import { StatusBar } from "@/components/charts/status-bar";
 import { type GachaStatisticsDto } from "./api";
 import { Empty, Notice, Panel, Picker, SectionTitle, Segments } from "./components";
 import { annualWishes, calendarQuarter, incomplete, summaries } from "./gacha-model";
+import { isMobile } from "./platform";
 
 const months = Array.from({ length: 12 }, (_, i) => i + 1 + "月");
 const quarters = [1, 2, 3, 4].map((q) => ({ value: String(q), label: `${q * 3 - 2}–${q * 3}月` }));
@@ -50,6 +51,7 @@ function YearData({
         <Picker
           label="祈愿年份"
           className="ga-year"
+          closeOnPageScroll={isMobile()}
           items={years.map((v) => ({ value: v, label: v + " 年" }))}
           value={year}
           onChange={(v) => {

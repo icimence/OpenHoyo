@@ -28,7 +28,7 @@ export function useImageActivity() {
 
 export function DownloadRow({ name, progress: p }: { name: string; progress?: GroupProgress }) {
   const amount =
-    p?.state === "done" ? 100 : p && p.total > 0 ? Math.min(100, Math.round((p.done * 100) / p.total)) : 0;
+    p?.state === "done" ? 100 : p && p.total > 0 ? Math.min(100, Math.floor((p.done * 100) / p.total)) : 0;
   return (
     <div className="grid gap-1.5">
       <div className="fd-row">

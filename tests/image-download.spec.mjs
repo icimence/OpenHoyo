@@ -72,6 +72,9 @@ test("设置一键下载全部图片、显示总进度、只补失败文件", as
   await expect(bar).toHaveAttribute("aria-valuenow", "20");
   await page.screenshot({ path: "test-results/download-progress.png" });
   await expect(page.getByText(/1 张下载失败/)).toBeVisible();
+  await expect(page.getByRole("progressbar", { name: "角色、装备与战绩图片" })).toHaveAttribute(
+    "aria-valuenow", "99",
+  );
   await expect(page.getByText("102 KB", { exact: true })).toBeVisible();
   await page.getByRole("button", { name: "继续下载" }).click();
   await expect(bar).toHaveAttribute("aria-valuenow", "499");

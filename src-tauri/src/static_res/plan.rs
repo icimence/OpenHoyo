@@ -225,8 +225,17 @@ mod tests {
         assert_eq!(wiki.wiki_index.unwrap().len(), wiki.pending.len());
         let existing = first.pending[0].url.clone();
         let url = "https://act-webstatic.mihoyo.com/extra/profile.png";
-        let data = serde_json::json!({"icon":url,"duplicate":url,"ignored":"https://example.org/ignored.png",
-            "character":existing, "side_icon":format!("{existing}?width=32")});
+        let data = serde_json::json!({
+            "index": {
+                "role": {"game_head_icon": url, "duplicate": url},
+                "world_explorations": [{
+                    "icon": "https://act-webstatic.mihoyo.com/game_record/genshin/city_icon/UI_ChapterIcon_Nata.png",
+                    "offerings": [{"icon": "https://act-webstatic.mihoyo.com/game_record/genshin/city_icon/UI_ChapterOffering_SkyTempleMemoryCore.png"}]
+                }]
+            },
+            "ignored": "https://example.org/ignored.png",
+            "character": existing, "side_icon": format!("{existing}?width=32")
+        });
         assert_eq!(
             canonical_url("https://act-webstatic.mihoyo.com/other.png?a=1"),
             "https://act-webstatic.mihoyo.com/other.png?a=1"

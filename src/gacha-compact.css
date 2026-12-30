@@ -67,6 +67,8 @@
 }
 .mob-shell .ga-sections > [role="tabpanel"] {
   margin-top: 9px;
+  /* 年份选择器和图表控件的层级只在内容区内生效，滚动时留在吸顶分类栏下方。 */
+  isolation: isolate;
 }
 .gc-overview {
   display: grid;

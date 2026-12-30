@@ -210,6 +210,7 @@ export async function launch(page, options = {}) {
         },
       ],
     }));
+    if (opts.multipleYears) stats.history[0].groups[0].items[0].time = "2025-12-31 12:00:00";
     stats.event_history = names.map((name, i) => ({
       name: "活动 " + (i + 1),
       version: "测试",
@@ -404,7 +405,9 @@ export async function launch(page, options = {}) {
             })),
           },
           mp: { has_data: false, challenge: [] },
-          blings: [],
+          blings: avatarList.slice(0, 2).map(({ name, icon, rarity }, j) => ({
+            name, image: icon, rarity, is_plus: j === 0,
+          })),
         };
       });
     }

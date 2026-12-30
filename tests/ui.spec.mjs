@@ -23,6 +23,11 @@ test("首页、角色、游戏公告与周期记录", async ({ page }) => {
     await page.getByRole("button", { name: /近 5 期/ }).click();
     await expect(page.locator("[data-slot=line-chart]")).toBeVisible();
   }
+  const blings = page.locator(".ch-group").filter({ hasText: "闪耀榜角色" });
+  await expect(blings.locator(".ch-tile")).toHaveCount(2);
+  await expect(blings.locator(".ch-tile").first()).toContainText("✦");
+  await expect(blings.locator(".ch-tile").last()).not.toContainText("✦");
+  await expect(blings.locator(".ch-tile").last()).toHaveCSS("opacity", "1");
   expect(errors).toEqual([]);
 });
 
@@ -285,6 +290,40 @@ test("旧版偏好、失联磁盘保护与原地恢复", async ({ page }) => {
       ),
     ),
   ).toEqual([]);
+  expect(errors).toEqual([]);
+});
+
+test("手机祈愿分析滚动时，年份选择器不会挡住总览和分析", async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 780 });
+  const errors = await launch(page, { mobile: true, multipleYears: true });
+  await button(page.getByRole("navigation"), "祈愿").click();
+  await tab(page, "分析").click();
+  const year = page.getByRole("button", { name: /祈愿年份/ });
+  await year.click();
+  await page.getByRole("option", { name: "2025 年" }).click();
+  await expect(year).toContainText("2025 年");
+  await expect(page.getByText(/记录覆盖 1 天 · 共 1 抽/)).toBeVisible();
+  await expect(year).toHaveAttribute("aria-expanded", "false");
+  const tabs = page.getByRole("tablist", { name: "祈愿记录分类" });
+  const main = page.locator("main:visible");
+  const top = (await tabs.boundingBox()).y;
+  const offset = (await year.boundingBox()).y - top;
+  await main.evaluate((el, dy) => { el.scrollTop = dy; }, offset);
+  await expect.poll(async () => Math.abs((await year.boundingBox()).y - top)).toBeLessThan(2);
+  for (const name of ["总览", "分析"]) {
+    const item = tab(tabs, name);
+    expect(await item.evaluate((el) => {
+      const { x, y, width, height } = el.getBoundingClientRect();
+      return el.contains(document.elementFromPoint(x + width / 2, y + height / 2));
+    })).toBe(true);
+  }
+  await main.evaluate((el) => { el.scrollTop = 0; });
+  await year.click();
+  await expect(page.getByRole("listbox", { name: /祈愿年份/ })).toBeVisible();
+  await main.evaluate((el, dy) => { el.scrollTop = dy; }, offset + 48);
+  await expect(year).toHaveAttribute("aria-expanded", "false");
+  await tab(tabs, "总览").click();
+  await expect(tab(tabs, "总览")).toHaveAttribute("aria-selected", "true");
   expect(errors).toEqual([]);
 });
 
